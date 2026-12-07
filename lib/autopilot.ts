@@ -1,6 +1,6 @@
 import { ANTIGRAVITY_PROVIDER_ID } from "./antigravity-provider";
 import type { NewThreadExecutionRequest } from "./new-thread-seam";
-import { MIN_ELAPSED_FRACTION, paceForWindows } from "./pace";
+import { formatMoment, MIN_ELAPSED_FRACTION, paceForWindows } from "./pace";
 import { isWeeklyWindow, observationTime, onHost, usableOnHost, usageIsStale, type UsageAccount, type UsageWindow } from "./usage-accounts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -151,6 +151,7 @@ interface Standing {
   pace: number | null;
   subPaces: SubPace[];
   blocked: string | null;
+  savedResetBy?: number;
 }
 
 const percent = (value: number) => `${Math.round(value)}%`;
@@ -206,11 +207,14 @@ function claudeStanding(usage: UsageReading, hostId: string | null, now: number)
     return ratio === null ? [] : [{ pace: ratio, weight: part.weight }];
   });
   const fiveHours = weekly.map(({ account }) => fiveHourOf(account, shared));
+  const savedResets = weekly.map(({ window }) => Date.parse(window.savedResetExpiresAt ?? ""));
+  const weeklyLimit = savedResets.every(Number.isFinite) ? 100 : WEEKLY_LIMIT_PERCENT;
+  const savedResetBy = Math.min(...savedResets.filter((at, index) => at < Date.parse(weekly[index]!.window.resetsAt ?? "")));
   const blocked =
-    used >= WEEKLY_LIMIT_PERCENT ? `weekly ${percent(used)} used`
+    used >= weeklyLimit ? `weekly ${percent(used)} used`
       : fiveHours.every(window => window !== undefined && window.usedPercent >= FIVE_HOUR_LIMIT_PERCENT) ? `5h window at ${FIVE_HOUR_LIMIT_PERCENT}% or more on every account`
         : null;
-  return { pace, subPaces, blocked };
+  return { pace, subPaces, blocked, ...(Number.isFinite(savedResetBy) ? { savedResetBy } : {}) };
 }
 
 function geminiStanding(usage: UsageReading, hostId: string | null, now: number): Standing {
@@ -298,6 +302,6 @@ export function chooseExecution(input: AutopilotInput): AutopilotChoice | null {
     providerId: model.providerId,
     model: model.model,
     reasoningLevel: level,
-    reason: `${model.name}: ${why}; ${effort}`,
+    reason: `${model.name}: ${why}; ${effort}${claude.savedResetBy === undefined ? "" : `; Claude paced to use a saved reset by ${formatMoment(claude.savedResetBy, now)}`}`,
   };
 }

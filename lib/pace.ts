@@ -12,9 +12,13 @@ export interface PaceInput {
   usedPercent: number;
   resetsAt: string | null;
   kind?: "five-hour" | "daily" | "weekly" | "custom";
+  savedResetExpiresAt?: string | null;
 }
 
+export type PaceTarget = "reset" | "saved-reset";
+
 export interface Pace {
+  target: PaceTarget;
   windowMs: number;
   resetsAtMs: number;
   elapsedFraction: number;
@@ -143,14 +147,20 @@ export function toneForProjection(projected: number | null): Tone {
 export function paceFor(
   window: PaceInput,
   now = Date.now(),
-  windowMs = windowDurationMs(
+  fullWindowMs = windowDurationMs(
     window.label,
     window.resetsAt === null ? undefined : new Date(window.resetsAt).getTime(),
   ),
 ): Pace | null {
-  if (windowMs === null || window.resetsAt === null) return null;
-  const resetsAtMs = new Date(window.resetsAt).getTime();
-  if (!Number.isFinite(resetsAtMs)) return null;
+  if (fullWindowMs === null || window.resetsAt === null) return null;
+  const windowResetMs = new Date(window.resetsAt).getTime();
+  if (!Number.isFinite(windowResetMs)) return null;
+  const savedResetMs = Date.parse(window.savedResetExpiresAt ?? "");
+  const target: PaceTarget =
+    savedResetMs > now && savedResetMs < windowResetMs && savedResetMs > windowResetMs - fullWindowMs
+      ? "saved-reset" : "reset";
+  const resetsAtMs = target === "saved-reset" ? savedResetMs : windowResetMs;
+  const windowMs = fullWindowMs - (windowResetMs - resetsAtMs);
 
   const used = Math.max(0, window.usedPercent);
   const remainingMs = Math.max(0, Math.min(windowMs, resetsAtMs - now));
@@ -173,18 +183,20 @@ export function paceFor(
   const budgetPerHour =
     remainingMs > 0 ? (Math.max(0, 100 - used) * HOUR_MS) / remainingMs : 0;
 
+  const savingReset = target === "saved-reset";
   return {
+    target,
     windowMs,
     resetsAtMs,
     elapsedFraction,
     ratio,
     projectedPercent,
     runsOutAtMs,
-    lockoutMs: runsOutAtMs === null ? 0 : Math.max(0, resetsAtMs - runsOutAtMs),
+    lockoutMs: runsOutAtMs === null || savingReset ? 0 : Math.max(0, resetsAtMs - runsOutAtMs),
     budgetPerHour,
     remainingMs,
     leftPercent: Math.max(0, 100 - used),
-    tone: worse(toneForUsed(used), toneForProjection(projectedPercent)),
+    tone: savingReset ? toneForUsed(used) : worse(toneForUsed(used), toneForProjection(projectedPercent)),
   };
 }
 
@@ -291,8 +303,9 @@ export function describeDelta(
         ? `${Math.round(points)}% ahead of pace (${ahead})`
         : `${Math.round(-points)}% under pace (${ahead})`;
   const runsOut = formatRunsOut(pace, now, timeZone);
-  const second =
-    runsOut === null
+  const second = pace.target === "saved-reset"
+    ? savedResetLine(pace, runsOut, now, timeZone)
+    : runsOut === null
       ? `lasts to reset · ${formatBudget(pace)}`
       : runsOut === "now"
         ? `out now · ${formatDuration(pace.lockoutMs)} without quota`
@@ -300,9 +313,21 @@ export function describeDelta(
   return [first, second];
 }
 
+export function savedResetLine(
+  pace: Pace,
+  runsOut = formatRunsOut(pace, Date.now()),
+  now = Date.now(),
+  timeZone?: string,
+): string {
+  const expires = formatMoment(pace.resetsAtMs, now, timeZone);
+  if (runsOut === null) return `saved reset expires ${expires} · reach 100% first`;
+  return `${runsOut === "now" ? "at 100% now" : `reaches 100% ${runsOut}`} · redeem the saved reset by ${expires}`;
+}
+
 export function describePace(pace: Pace | null, now = Date.now(), timeZone?: string): string {
   const rate = describeRate(pace);
   const runsOut = formatRunsOut(pace, now, timeZone);
+  if (pace?.target === "saved-reset") return `${savedResetLine(pace, runsOut, now, timeZone)} · ${rate}`;
   if (pace === null || runsOut === null) return rate;
   const lockout = `${formatDuration(pace.lockoutMs)} before reset`;
   return `runs out ${runsOut}, ${lockout} · ${rate}`;

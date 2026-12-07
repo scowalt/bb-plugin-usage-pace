@@ -4,7 +4,7 @@ import { paceForWindows } from "./pace";
 import { poolSchema } from "./usage-pools";
 
 const paceSchema = z.object({
-  windowMs: z.number(), resetsAtMs: z.number(), elapsedFraction: z.number(), ratio: z.number().nullable(),
+  target: z.enum(["reset", "saved-reset"]), windowMs: z.number(), resetsAtMs: z.number(), elapsedFraction: z.number(), ratio: z.number().nullable(),
   projectedPercent: z.number().nullable(), runsOutAtMs: z.number().nullable(), lockoutMs: z.number(),
   budgetPerHour: z.number(), remainingMs: z.number(), leftPercent: z.number(), tone: z.enum(["ok", "warning", "critical"]),
 }).nullable();

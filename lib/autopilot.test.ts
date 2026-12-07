@@ -161,6 +161,20 @@ describe("skipping a subscription", () => {
     expect(below?.reason).not.toContain("skipped");
   });
 
+  it("keeps Claude until 100% weekly while a saved reset can clear it", () => {
+    const busy = [geminiAccount(60)];
+    const saved = (used: number) => claudeAccount("a", [{ ...weekly(used, 30), savedResetExpiresAt: at(10) }]);
+    const at95 = decide(reading([saved(95)], busy));
+    expect(at95?.providerId).toBe(OPUS.providerId);
+    expect(at95?.reason).toMatch(/; Claude paced to use a saved reset by (\w{3} )?\d\d:\d\d$/u);
+    expect(decide(reading([saved(100)], busy))?.reason).toContain("Claude skipped (weekly 100% used)");
+  });
+
+  it("paces Claude to the saved reset's expiry, raising effort to use it", () => {
+    expect(decide(reading([claudeAccount("a", [weekly(70, 60)])]))?.reasoningLevel).toBe("medium");
+    expect(decide(reading([claudeAccount("a", [{ ...weekly(70, 60), savedResetExpiresAt: at(12) }])]))?.reasoningLevel).toBe("xhigh");
+  });
+
   it("skips Claude only when every account's 5h window is at 85% or more", () => {
     const busy = [geminiAccount(60)];
     const both = [claudeAccount("a", [fiveHour(85), weekly(50)]), claudeAccount("b", [fiveHour(99), weekly(50)])];

@@ -120,6 +120,8 @@ Sources report each window's kind, used percentage, model family, and reset time
 
 A monthly window ("Monthly credits") starts one calendar month before its reset.
 
+**Saved resets that expire first (0.5.8).** A saved Claude limit reset is wasted if it expires before the weekly limit reaches 100%. When the account's host reports a saved reset that clears the weekly limit (`seven_day`) and expires before the window resets, pace aims at that expiry instead: the window runs from its start to the expiry, so pace, projections, budgets, the even-pace tick and autopilot all ask for 100% by then. Reaching 100% before the expiry shows `reaches 100% Wed 21:40 · redeem the saved reset by Thu 22:00` instead of time without quota, and it is not a warning. Below that pace, the line reads `saved reset expires Thu 22:00 · reach 100% first`. The earliest such reset counts. Usage Pace reads saved resets with the same host read as the dialog (cached five minutes on the host) and never redeems one. When the read fails, pace aims at the window reset as before.
+
 This is a straight-line projection. Nights and weekends usually lower the real rate. In the first 5% of a window, the plugin shows "too early to judge pace" only while less than 5% of the quota has been used. Significant early usage still warns: 11% used five hours into a week is about 3.7× pace. A projection requires positive elapsed time; unknown pace never claims "Lasts to reset".
 
 ## Which provider failed
@@ -183,7 +185,8 @@ It needs a bb that has the new-thread chooser (`bb.providers.experimental_choose
 
 - Claude uses the plan-weighted pool of your Claude accounts. Gemini uses the `Gemini Models · Weekly` window.
 - Early in a window the ratio is not shown, so autopilot divides used by elapsed time with elapsed time floored at 5%.
-- A subscription is skipped when its 5-hour window is at 85% or more, or its weekly use is at 90% or more. For Claude that means the pool's weekly use, or every account's 5-hour window.
+- A subscription is skipped when its 5-hour window is at 85% or more, or its weekly use is at 90% or more. For Claude that means the pool's weekly use, or every account's 5-hour window. When every Claude account has a saved reset that clears its weekly limit, the weekly skip moves to 100%, so the quota gets used before the reset is redeemed.
+- A saved Claude reset that expires before the week ends moves Claude's pace target to that expiry (see [How pace is calculated](#how-pace-is-calculated)), which lowers its pace and raises effort. The reason then ends with `Claude paced to use a saved reset by Thu 22:00`.
 - Gemini Neon is also skipped when it cannot start on the thread's machine: `agy` is not installed there, the Antigravity provider is disabled or turned off with `antigravityUsage`, its model list failed to load, or `gemini-4-neon` is not listed. Autopilot reads this in the background and keeps a good answer for five minutes. It keeps a failure for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
 - Unknown usage, a tie (paces within 0.02) or both subscriptions skipped all go to Opus.
 

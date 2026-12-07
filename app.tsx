@@ -29,6 +29,7 @@ import {
   formatRatio,
   formatRunsOut,
   paceForWindows,
+  savedResetLine,
   toneForUsed,
   type Pace,
 } from "@/lib/pace";
@@ -277,7 +278,9 @@ function PaceVerdict({ pace }: { pace: Pace }) {
   return (
     <div className="flex items-start justify-between gap-3 text-[11px] tabular-nums">
       <span className="min-w-0 text-muted-foreground">{describeRate(pace)}</span>
-      {runsOut === null ? (
+      {pace.target === "saved-reset" ? (
+        <span className="shrink-0 text-right text-muted-foreground">{savedResetLine(pace, runsOut)}</span>
+      ) : runsOut === null ? (
         pace.projectedPercent !== null ? <span className="shrink-0 text-muted-foreground">Lasts to reset</span> : null
       ) : (
         <span className="flex shrink-0 flex-col items-end text-right">

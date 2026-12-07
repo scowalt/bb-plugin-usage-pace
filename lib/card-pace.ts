@@ -1,4 +1,5 @@
 import { describeDelta, paceForWindows, type Pace, type PaceInput } from "./pace";
+import type { UsageAccount } from "./usage-accounts";
 
 const HEADER_SELECTOR = "[data-provider-usage-header]";
 const TICK_ATTR = "data-usage-pace-tick";
@@ -150,6 +151,25 @@ export function parseCardUsage(body: unknown): CardProvider[] {
     }
   }
   return out;
+}
+
+export function withSavedResets(providers: readonly CardProvider[], body: unknown): CardProvider[] {
+  const accounts = (body as { result?: { accounts?: unknown } } | null)?.result?.accounts;
+  if (!Array.isArray(accounts)) return [...providers];
+  return providers.map(provider => {
+    const account = (accounts as UsageAccount[]).find(candidate =>
+      candidate.id === provider.providerId
+      && candidate.accountEmail != null && candidate.accountEmail === provider.accountEmail
+      && candidate.windows.some(window => window.savedResetExpiresAt != null));
+    if (account === undefined) return provider;
+    return {
+      ...provider,
+      windows: provider.windows.map(window => ({
+        ...window,
+        savedResetExpiresAt: account.windows.find(candidate => candidate.label === window.label)?.savedResetExpiresAt ?? null,
+      })),
+    };
+  });
 }
 
 export function parseCardSettings(body: unknown): string[] {
@@ -539,7 +559,9 @@ export function mountCardPace({ signal }: { signal: AbortSignal }) {
       if (settings.status === "fulfilled") hiddenProviders = parseCardSettings(settings.value);
       if (own.status === "fulfilled") failures = parseFailures(own.value);
       const request = cardUsageRequest(own.status === "fulfilled" ? own.value : null, tabs.filter(tab => !hiddenProviders.includes(tab.toLowerCase())));
-      providers = request.providerIds.length ? parseCardUsage(await post(CARD_RPC_URL, request)) : [];
+      providers = request.providerIds.length
+        ? withSavedResets(parseCardUsage(await post(CARD_RPC_URL, request)), own.status === "fulfilled" ? own.value : null)
+        : [];
     } catch {
       providers = [];
     } finally {

@@ -330,3 +330,40 @@ describe("lockout", () => {
     expect(pace.lockoutMs).toBe(0);
   });
 });
+
+describe("a saved reset that expires before the window resets", () => {
+  const now = Date.parse("2026-12-07T23:00:00Z");
+  const window = {
+    label: "Weekly limit", kind: "weekly" as const, usedPercent: 44,
+    resetsAt: "2026-12-12T01:00:00Z", savedResetExpiresAt: "2026-12-10T22:00:00Z",
+  };
+
+  it("paces the window to reach 100% when the saved reset expires", () => {
+    const pace = paceFor(window, now)!;
+    expect(pace.target).toBe("saved-reset");
+    expect(pace.resetsAtMs).toBe(Date.parse(window.savedResetExpiresAt));
+    expect(pace.windowMs).toBe(141 * HOUR);
+    expect(pace.elapsedFraction).toBeCloseTo(70 / 141);
+    expect(pace.ratio).toBeCloseTo(0.886, 3);
+    expect(pace.budgetPerHour * 24).toBeCloseTo(56 / 71 * 24);
+    expect(paceFor({ ...window, savedResetExpiresAt: null }, now)!.ratio).toBeCloseTo(1.056, 3);
+  });
+
+  it("treats running out before the saved reset expires as no lockout", () => {
+    const pace = paceFor({ ...window, usedPercent: 60 }, now)!;
+    expect(pace.runsOutAtMs).not.toBeNull();
+    expect(pace.lockoutMs).toBe(0);
+    expect(pace.tone).toBe("ok");
+    expect(describePace(pace, now, "UTC")).toBe("reaches 100% Wed 21:40 · redeem the saved reset by Thu 22:00 · 1.2× pace · on track for 121% · budget 14%/day");
+    expect(describeDelta(pace, 60, now, "UTC")[1]).toBe("reaches 100% Wed 21:40 · redeem the saved reset by Thu 22:00");
+  });
+
+  it("says when the saved reset expires while use is under that pace", () => {
+    expect(describePace(paceFor(window, now)!, now, "UTC")).toBe("saved reset expires Thu 22:00 · reach 100% first · 0.9× pace · on track for 89% · budget 19%/day");
+  });
+
+  it("ignores a saved reset that expires after the window resets or has expired", () => {
+    expect(paceFor({ ...window, savedResetExpiresAt: "2026-12-13T00:00:00Z" }, now)!.target).toBe("reset");
+    expect(paceFor({ ...window, savedResetExpiresAt: "2026-12-07T22:00:00Z" }, now)!.target).toBe("reset");
+  });
+});
