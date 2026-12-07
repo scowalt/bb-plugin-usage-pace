@@ -1,12 +1,12 @@
 {
   "sdkMajor": 0,
-  "sdkVersion": "0.6.205",
+  "sdkVersion": "0.6.237",
   "artifactFormatVersion": 2,
   "pluginId": "usage-pace",
-  "pluginVersion": "0.5.7",
+  "pluginVersion": "0.5.8",
   "builtWith": {
-    "bbVersion": "0.50.2-fork.34",
-    "pluginSdkVersion": "0.6.205"
+    "bbVersion": "0.51.1-fork.48",
+    "pluginSdkVersion": "0.6.237"
   },
   "runtimeSlots": [
     "classVarianceAuthority",
@@ -20,7 +20,7 @@
   ],
   "chunks": [
     "chunks/chunk-6DRBKEMB.js",
-    "chunks/icon-extended-GDTVQHNC.js"
+    "chunks/chunk-XNSDJL5D.js"
   ],
   "entryChunks": [
     "chunks/chunk-6DRBKEMB.js"

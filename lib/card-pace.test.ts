@@ -10,6 +10,7 @@ import {
   mountCardPace,
   parseCardSettings,
   parseCardUsage,
+  withSavedResets,
   type CardProvider,
 } from "./card-pace";
 
@@ -620,5 +621,17 @@ describe("cardUsageRequest", () => {
     expect(cardUsageRequest(null, []).providerIds).toEqual(
       expect.arrayContaining(["claude-code", "codex", "usage-pace-grok", "usage-pace-antigravity"]),
     );
+  });
+});
+
+describe("withSavedResets", () => {
+  it("paces the card's row to the saved reset that Usage Pace found for the same account", () => {
+    const providers = parseCardUsage(cardResponse(44)).map(provider => ({ ...provider, providerId: "claude-code" }));
+    const own = { result: { accounts: [{ id: "claude-code", accountEmail: "me@example.com", windows: [{ label: "Weekly limit", savedResetExpiresAt: at(50) }] }] } };
+    const paced = withSavedResets(providers, own);
+    expect(matchRow(paced, "Claude Code", null, "Weekly limit: 44% used. x", NOW)!.pace.target).toBe("saved-reset");
+    expect(matchRow(paced, "Claude Code", null, "Five-hour limit: 32% used. x", NOW)!.pace.target).toBe("reset");
+    const other = { result: { accounts: [{ ...own.result.accounts[0], accountEmail: "you@example.com" }] } };
+    expect(matchRow(withSavedResets(providers, other), "Claude Code", null, "Weekly limit: 44% used. x", NOW)!.pace.target).toBe("reset");
   });
 });

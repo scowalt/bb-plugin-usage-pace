@@ -10,6 +10,7 @@ export const usageWindowSchema = z.object({
   weekly: z.boolean(),
   kind: windowKindSchema.optional(),
   model: z.string().nullable().optional(),
+  savedResetExpiresAt: z.string().nullable().optional(),
 });
 export type UsageWindow = z.infer<typeof usageWindowSchema>;
 

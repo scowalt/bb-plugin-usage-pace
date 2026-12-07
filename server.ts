@@ -16,6 +16,7 @@ import { bankedResetsHostContract } from "./lib/banked-resets-host-contract";
 
 import { accountLocation, accountSchema, distinctAccountLabel, lastReadDescription, observationTime, parsePairs, signedOutLabel, staleUsageReason, usageIsStale, withAccountSettings, type UsageAccount } from "./lib/usage-accounts";
 import { createUsageCollector } from "./lib/usage-collector";
+import { withSavedResetDeadlines } from "./lib/saved-reset-deadlines";
 import { accountWithPace, usageCliSchema } from "./lib/usage-cli";
 import { describePool, poolSchema, usagePools } from "./lib/usage-pools";
 export { isWeeklyLabel } from "./lib/usage-accounts";
@@ -65,11 +66,11 @@ export default async function plugin(bb: BbPluginApi) {
   const hostEntry = bb.hosts.experimental_client({ contract: bankedResetsHostContract });
   const bankedController = new AbortController();
   bb.onDispose(() => bankedController.abort());
-  async function getBankedResets(hostId: string, force = false, providerId: ResetProviderId = "codex"): Promise<BankedResets> {
+  async function getBankedResets(hostId: string, force = false, providerId: ResetProviderId = "codex", signal = bankedController.signal): Promise<BankedResets> {
     try {
       const host = (await bb.sdk.hosts.list()).find(host => host.id === hostId);
       if (!host || host.status === "disconnected") return bankedResetsUnavailable("Host is offline or no longer available. Reconnect it, then refresh.");
-      return await hostEntry.call("readBankedResets", { force, providerId }, { hostId, signal: bankedController.signal });
+      return await hostEntry.call("readBankedResets", { force, providerId }, { hostId, signal });
     } catch {
       return bankedResetsUnavailable("Could not read banked resets from this host. Reconnect it, then refresh.");
     }
@@ -183,8 +184,19 @@ export default async function plugin(bb: BbPluginApi) {
   let pending: Promise<LoadedUsage> | null = null;
 
   const collect = createUsageCollector(bb, bankedController.signal, Date.now, () => cacheMs);
+  async function withClaudeSavedResets(account: UsageAccount): Promise<UsageAccount> {
+    if (account.id !== "claude-code" || account.status !== "ok" || account.accountKey === null) return account;
+    for (const host of account.hosts) {
+      const signal = AbortSignal.any([bankedController.signal, AbortSignal.timeout(5000)]);
+      const resets = await getBankedResets(host.id, false, "claude-code", signal);
+      if (resets.status === "ok" && resets.accountKey === account.accountKey) return withSavedResetDeadlines(account, resets, Date.now());
+    }
+    return account;
+  }
   async function loadSnapshot(force: boolean): Promise<LoadedUsage> {
-    const { accounts, error, hostsError } = await collect(force);
+    const collected = await collect(force);
+    const accounts = await Promise.all(collected.accounts.map(withClaudeSavedResets));
+    const { error, hostsError } = collected;
     return { snapshot: { accounts, providers: accounts, fetchedAt: new Date().toISOString(), error }, hostsError };
   }
   function configuredSnapshot(snapshot: UsageSnapshot): UsageSnapshot {
