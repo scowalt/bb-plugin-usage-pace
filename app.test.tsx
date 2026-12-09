@@ -378,6 +378,35 @@ it("still shows Lasts to reset for a known sustainable pace", async () => {
   expect(container.textContent).toContain("Lasts to reset");
 });
 
+it("stacks the saved-reset guidance under the pace rate in the dialog", async () => {
+  await render(
+    <ProviderBlock
+      provider={{
+        ...provider,
+        id: "claude-code",
+        displayName: "Claude Code",
+        windows: [{
+          label: "Weekly limit",
+          weekly: true,
+          usedPercent: 92,
+          resetsAt: new Date(NOW + 52 * 3_600_000).toISOString(),
+          savedResetExpiresAt: new Date(NOW + 25 * 3_600_000).toISOString(),
+        }],
+      }}
+      showHost={false}
+      showBankedResets={false}
+      focusBankedResets={false}
+    />,
+  );
+  const rate = [...container.querySelectorAll("span")].find(span => span.textContent?.includes("pace · on track for"));
+  const guidance = [...container.querySelectorAll("span")].find(span => span.textContent?.includes("redeem the saved reset by"));
+  expect(rate).toBeDefined();
+  expect(guidance).toBeDefined();
+  expect(rate!.parentElement).toBe(guidance!.parentElement);
+  expect(rate!.parentElement?.className).toContain("flex-col");
+  expect(guidance!.className).not.toContain("shrink-0");
+});
+
 it("shows only the reported session window without fabricating weekly usage", async () => {
   state.data!.providers = [{ ...provider, windows: [provider.windows[1]!] }];
   await render();
