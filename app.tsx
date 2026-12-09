@@ -275,12 +275,18 @@ function WindowRow({ window, pace, usageKnown }: { window: UsageWindow; pace: Pa
 
 function PaceVerdict({ pace }: { pace: Pace }) {
   const runsOut = formatRunsOut(pace, Date.now(), undefined, true);
+  if (pace.target === "saved-reset") {
+    return (
+      <div className="flex flex-col gap-0.5 text-[11px] text-muted-foreground tabular-nums">
+        <span>{describeRate(pace)}</span>
+        <span>{savedResetLine(pace, runsOut)}</span>
+      </div>
+    );
+  }
   return (
     <div className="flex items-start justify-between gap-3 text-[11px] tabular-nums">
       <span className="min-w-0 text-muted-foreground">{describeRate(pace)}</span>
-      {pace.target === "saved-reset" ? (
-        <span className="shrink-0 text-right text-muted-foreground">{savedResetLine(pace, runsOut)}</span>
-      ) : runsOut === null ? (
+      {runsOut === null ? (
         pace.projectedPercent !== null ? <span className="shrink-0 text-muted-foreground">Lasts to reset</span> : null
       ) : (
         <span className="flex shrink-0 flex-col items-end text-right">
