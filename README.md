@@ -158,13 +158,13 @@ Turn this off with the *Add Grok Build usage to bb's usage card* setting, then r
 
 bb's own Antigravity provider (`acp-antigravity`) reports Google Antigravity usage on machines with `agy` 1.5.22 or later (get-bb/bb#8425). Its card tab gets the tick, the band and the hover lines like every other tab. Usage Pace no longer reads Antigravity usage itself, so the card and `bb usage-pace` show it once per machine.
 
-Usage Pace still registers its own provider, `usage-pace-antigravity` ("Google Antigravity (usage)"). It runs `agy acp`, lists agy's models and effort levels, and runs threads. Model autopilot sends Gemini Neon threads to it. bb lists it only on machines where the `agy` command is installed.
+Usage Pace still registers its own provider, `usage-pace-antigravity` ("Google Antigravity (usage)"). It runs `agy acp`, lists agy's models and effort levels, and runs threads. Model autopilot no longer uses it. It stays only for threads already on it, and a later release will remove it. bb lists it only on machines where the `agy` command is installed.
 
-Turn it off with the *Add the Google Antigravity (usage) agent that autopilot runs Gemini Neon on* setting (`antigravityUsage`), then reload the plugin.
+Turn it off with the *Keep the Google Antigravity (usage) agent for threads already on it* setting (`antigravityUsage`), then reload the plugin.
 
 ## Model autopilot
 
-Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-5`) and Gemini Neon (`usage-pace-antigravity`, `gemini-4-neon`), run through Usage Pace's Antigravity provider above, using the usage it already reads.
+Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-5`) and Gemini Neon (`acp-antigravity`, `gemini-4-neon`), run on bb's own Antigravity agent, using the usage it already reads.
 
 It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). On an older bb the setting does nothing, and `bb usage-pace autopilot` says so. bb allows one chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
@@ -176,7 +176,7 @@ It needs a bb that has the new-thread chooser (`bb.providers.experimental_choose
 - Early in a window the ratio is not shown, so autopilot divides used by elapsed time with elapsed time floored at 5%.
 - A subscription is skipped when its 5-hour window is at 85% or more, or its weekly use is at 90% or more. For Claude that means the pool's weekly use, or every account's 5-hour window. When every Claude account has a saved reset that clears its weekly limit, the weekly skip moves to 100%, so the quota gets used before the reset is redeemed.
 - A saved Claude reset that expires before the week ends moves Claude's pace target to that expiry (see [How pace is calculated](#how-pace-is-calculated)), which lowers its pace and raises effort. The reason then ends with `Claude paced to use a saved reset by Thu 22:00`.
-- Gemini Neon is also skipped when it cannot start on the thread's machine: `agy` is not installed there, the Antigravity provider is disabled or turned off with `antigravityUsage`, its model list failed to load, or `gemini-4-neon` is not listed. Autopilot reads this in the background and keeps a good answer for five minutes. It keeps a failure for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
+- Gemini Neon is also skipped when it cannot start on the thread's machine: `agy` is not installed there, bb's Antigravity provider is disabled, its model list failed to load, or `gemini-4-neon` is not listed. Autopilot reads this in the background and keeps a good answer for five minutes. It keeps a failure for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
 - Unknown usage, a tie (paces within 0.02) or both subscriptions skipped all go to Opus.
 
 **Which effort.** It follows the overall pace: the mean of each subscription's weekly pace, weighted by its plan in units of a $20 monthly plan. A Claude Max 20x account counts 10, Max 5x 5, Pro 1, and the Google plan 1, so three Max 20x accounts outweigh Gemini 30 to 1. A subscription that was skipped for this thread (at its limit, or Gemini Neon unable to start on the machine) and one with unknown usage are left out, so an Opus thread on a machine without Antigravity takes its effort from Claude's pace alone. When both are skipped, the weighted mean of the paces it knows applies. A spawn that names only an effort keeps it, lowered to the nearest level the chosen model has. The default bands, in the `autopilotEffortBands` setting:
@@ -197,7 +197,7 @@ Autopilot never waits on a slow read. When usage has not loaded yet, it waits at
 To see what a new thread would get now, run `bb usage-pace autopilot` (add `--host <id>` for another machine, `--json` for scripts). It prints the choice and the reason, for example:
 
 ```
-New threads get usage-pace-antigravity · gemini-4-neon at effort xhigh.
+New threads get acp-antigravity · gemini-4-neon at effort xhigh.
 Why: Gemini Neon: weekly pace 0.00× vs Claude 0.97×; effort xhigh (max is not offered) at overall pace 0.48×
 ```
 
