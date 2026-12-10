@@ -42,6 +42,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   showStrip = true; accounts = [];
+  localStorage.clear();
   disclosures = []; scripts = []; overlays = []; roots = []; cleanups = [];
   controller = new AbortController();
   open.mockClear(); close.mockClear(); toggle.mockClear(); sdk.rpc.mockReset().mockResolvedValue({
@@ -114,6 +115,28 @@ it("registers no sidebar footer item with showStrip off", async () => {
   requests.mockClear();
   await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
   expect(usageRequests()).toHaveLength(0);
+});
+
+it("keeps the sidebar footer item when the startup settings read fails after an earlier load had showStrip on", async () => {
+  await start();
+  expect(disclosures).toHaveLength(1);
+  vi.resetModules();
+  disclosures = []; scripts = []; overlays = []; open.mockClear();
+  const respond = requests.getMockImplementation()!;
+  requests.mockImplementation(async (url: string) => {
+    if (url.endsWith("/settings")) throw new DOMException("The operation timed out.", "TimeoutError");
+    return respond(url);
+  });
+  await start();
+  expect.soft(disclosures).toHaveLength(1);
+  expect.soft(open).toHaveBeenCalledTimes(1);
+});
+
+it("registers no sidebar footer item when the startup settings read fails on a device that never saw showStrip on", async () => {
+  requests.mockImplementation(async () => { throw new DOMException("The operation timed out.", "TimeoutError"); });
+  await start();
+  expect(disclosures).toHaveLength(0);
+  expect(open).not.toHaveBeenCalled();
 });
 
 it("keeps polling and focus/visibility refreshes while the disclosure is closed without reopening it", async () => {
