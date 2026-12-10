@@ -28,7 +28,8 @@ The first line is the difference from even pace, in percentage points and in tim
 Usage Pace also adds a tab for each provider whose bb provider reports no usage. Each tab gets the tick, the band and the hover lines.
 
 - [Grok Build](#grok-build): the credit window.
-- [Google Antigravity](#google-antigravity): the five-hour and weekly window of each quota group, such as Gemini Models.
+
+bb's own Antigravity provider shows Google Antigravity usage, so Usage Pace adds no Antigravity tab. See [Google Antigravity](#google-antigravity).
 
 Usage Pace can also [choose each new thread's model and effort](#model-autopilot) from this usage.
 
@@ -57,7 +58,7 @@ Status considers **all** reported windows, including model-specific limits not d
 
 ### Multiple accounts and pools (0.4.0)
 
-Usage Pace discovers every `provider-usage.v1` source, including machine-local providers, Account Pooler, Claude Accounts, and its own Grok Build, Google Antigravity, Claude Code, and Codex sources. Accounts merge only by the provider-issued `accountKey`, never by email, label, or plan. A merged account prefers the freshest healthy measurement (`status: "ok"`, not stale) and lists all reporting sources and machines, including failed sources' messages. If no healthy measurement remains, it uses the newest observation as before. Unknown identities stay separate. Failed sources keep their last measurements, marked stale; healthy sources still show pace. Known accounts also keep their historical windows, timestamp, and omitted identity metadata through `expired` and `unauthenticated` results, with the source name and state as the reason. Explicit identity changes never inherit another account's windows or metadata. Measurements are fetched at most three at a time, with five-second source timeouts.
+Usage Pace discovers every `provider-usage.v1` source, including machine-local providers, Account Pooler, Claude Accounts, and its own Grok Build, Claude Code, and Codex sources. Accounts merge only by the provider-issued `accountKey`, never by email, label, or plan. A merged account prefers the freshest healthy measurement (`status: "ok"`, not stale) and lists all reporting sources and machines, including failed sources' messages. If no healthy measurement remains, it uses the newest observation as before. Unknown identities stay separate. Failed sources keep their last measurements, marked stale; healthy sources still show pace. Known accounts also keep their historical windows, timestamp, and omitted identity metadata through `expired` and `unauthenticated` results, with the source name and state as the reason. Explicit identity changes never inherit another account's windows or metadata. Measurements are fetched at most three at a time, with five-second source timeouts.
 
 **Signed-out machines.** A plugin reports the machines where an account has no usable login through the discoverable `account-sign-ins.v1.listSignedOut` RPC (Claude Accounts 0.3.0 does), listing each machine's `providerId`, `accountKey`, `hostId`, `hostName` and a status of `unauthenticated` or `expired`. Usage Pace calls it on every collection with the same five-second limit as other sources; a failed or slow call adds nothing and never marks usage stale. Machines whose host is unknown or disconnected are skipped, and the live host name wins. When an account is healthy elsewhere, Usage Pace lists that machine under `signedOutHosts` instead of `hosts`. The strip row shows a warning line such as `signed out on scott-beelink-ubuntu` (or `login expired on …`), the dialog card says where to sign in, and `bb usage-pace` prints the same line under the account heading. Autopilot no longer counts the account as usable on that machine.
 
@@ -155,27 +156,15 @@ Turn this off with the *Add Grok Build usage to bb's usage card* setting, then r
 
 ## Google Antigravity
 
-bb ships no Google Antigravity provider: its ACP registry lists Antigravity as a manual install. Usage Pace adds one, and with it an Antigravity tab on bb's usage card:
+bb's own Antigravity provider (`acp-antigravity`) reports Google Antigravity usage on machines with `agy` 1.5.22 or later (get-bb/bb#8425). Its card tab gets the tick, the band and the hover lines like every other tab. Usage Pace no longer reads Antigravity usage itself, so the card and `bb usage-pace` show it once per machine.
 
-- It registers a provider, `usage-pace-antigravity` ("Google Antigravity (usage)"). It runs `agy acp`, lists agy's models and effort levels, runs threads, and answers bb's usage request. If you also added Antigravity as a custom ACP agent, threads on either provider run the same agent.
-- bb lists it only on machines where the `agy` command is installed. A machine without `agy` reports `not_installed`.
-- It reads the quota by running `agy -p /usage --output-format json` on that machine. This runs agy's `/usage` command, not an agent turn. Usage Pace refuses any output that did not come from `/usage`.
-- Each quota bucket agy reports becomes one window. A window is named `<group> · 5h` or `<group> · Weekly`, for example `Gemini Models · 5h` and `Gemini Models · Weekly`. The used percent is 100 minus the remaining percent that agy reports, rounded to two decimals. A bucket also has a reset time, so it gets a pace like every other window.
-- A machine where agy is signed out shows as `unauthenticated`. agy then waits for a pasted login code, so Usage Pace stops it as soon as it asks. Run `agy` on the machine and sign in.
-- agy's JSON names no account and no plan, so Usage Pace shows neither. Each machine shows as its own account.
-- A failed read is an error, never 0% used.
+Usage Pace still registers its own provider, `usage-pace-antigravity` ("Google Antigravity (usage)"). It runs `agy acp`, lists agy's models and effort levels, and runs threads. Model autopilot sends Gemini Neon threads to it. bb lists it only on machines where the `agy` command is installed.
 
-Usage Pace only runs the `agy` command. It never reads agy's files under `~/.gemini/` and never calls a Google service, because Antigravity's terms forbid reusing its credentials.
-
-Usage Pace's own source caches each machine's read for five minutes, and a refresh bypasses that cache.
-
-Another plugin reads the provider with `bb.sdk.system.usageLimits({ hostId, providerId: "usage-pace-antigravity" })`. The provider keeps a successful read for up to five minutes and shares one read between concurrent callers. It does not keep a failure. The read lives in the provider's bridge process, and bb stops that process after a minute with no requests. The first call after a quiet minute therefore runs `agy` again and takes about 2 to 5 seconds. If `agy` hangs, the call returns an error after about 15 seconds.
-
-Turn this off with the *Add Google Antigravity usage to bb's usage card* setting (`antigravityUsage`), then reload the plugin.
+Turn it off with the *Add the Google Antigravity (usage) agent that autopilot runs Gemini Neon on* setting (`antigravityUsage`), then reload the plugin.
 
 ## Model autopilot
 
-Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-5`) and Gemini Neon (`usage-pace-antigravity`, `gemini-4-neon`), run through the Antigravity provider above, using the usage it already reads.
+Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-5`) and Gemini Neon (`usage-pace-antigravity`, `gemini-4-neon`), run through Usage Pace's Antigravity provider above, using the usage it already reads.
 
 It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). On an older bb the setting does nothing, and `bb usage-pace autopilot` says so. bb allows one chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
@@ -183,7 +172,7 @@ It needs a bb that has the new-thread chooser (`bb.providers.experimental_choose
 
 **Which model.** The one with the lower weekly pace wins. Pace is the share of the week's quota used divided by the share of the week that has passed.
 
-- Claude uses the plan-weighted pool of your Claude accounts. Gemini uses the `Gemini Models · Weekly` window.
+- Claude uses the plan-weighted pool of your Claude accounts. Gemini uses the `Gemini Models: Weekly Limit` window of bb's Antigravity provider (`acp-antigravity`).
 - Early in a window the ratio is not shown, so autopilot divides used by elapsed time with elapsed time floored at 5%.
 - A subscription is skipped when its 5-hour window is at 85% or more, or its weekly use is at 90% or more. For Claude that means the pool's weekly use, or every account's 5-hour window. When every Claude account has a saved reset that clears its weekly limit, the weekly skip moves to 100%, so the quota gets used before the reset is redeemed.
 - A saved Claude reset that expires before the week ends moves Claude's pace target to that expiry (see [How pace is calculated](#how-pace-is-calculated)), which lowers its pace and raises effort. The reason then ends with `Claude paced to use a saved reset by Thu 22:00`.
@@ -259,7 +248,7 @@ Use `@^0.4.10` in that final command to track compatible releases instead. Runni
 
 ### Installation details
 
-**Use 0.3.1 or newer for Git installs**: 0.3.0 fails when development dependencies are absent. Release tags include prebuilt bundles, but BB's Git installer rebuilds source with its own build tooling after installing production dependencies. The required SDK runtime is installed automatically; you do not need to install it manually. Sign into Codex with a ChatGPT account or Claude Code with a Claude subscription on each host where you want that provider's reset information. Install `agy` and sign in on each host where you want Google Antigravity usage.
+**Use 0.3.1 or newer for Git installs**: 0.3.0 fails when development dependencies are absent. Release tags include prebuilt bundles, but BB's Git installer rebuilds source with its own build tooling after installing production dependencies. The required SDK runtime is installed automatically; you do not need to install it manually. Sign into Codex with a ChatGPT account or Claude Code with a Claude subscription on each host where you want that provider's reset information. Install `agy` and sign in on each host where you want Google Antigravity usage or Gemini Neon threads.
 
 For a new install from a local checkout:
 
@@ -297,7 +286,7 @@ bb **0.48.1+** with bundled Plugin SDK **0.6.104+**. The plugin uses the provide
 ```sh
 bun install
 bun run check   # tsc
-bun run test    # vitest (pace, reset badge/UI, Antigravity, autopilot) + node:test (token totals)
+bun run test    # vitest (pace, reset badge/UI, Antigravity health, autopilot) + node:test (token totals)
 bun run build   # bb plugin build
 bun run check:install # rebuild an isolated copy with production dependencies only
 bun run check:release # includes check:install, metadata/digest and bundle smoke tests
@@ -306,7 +295,7 @@ bb plugin reload usage-pace
 
 Keep `@get-bb/plugin-sdk` pinned in **dependencies**, not devDependencies: the Grok Build and Google Antigravity host bridge imports its runtime during install-time bundling. `bb plugin types` repins it to the running bb's SDK but moves it to devDependencies; move it back afterwards. Browser-shared data must not import the backend SDK; host RPC wiring lives separately in `lib/banked-resets-host-contract.ts`.
 
-Tests never run the real `agy`. Tests that reach the spawn boundary use temporary fake executables from `tests/fake-agy.ts`. `tests/fixtures/agy-usage.json` is a capture of agy's real output.
+Tests never run the real `agy`. Tests that reach the spawn boundary use temporary fake executables from `tests/fake-agy.ts`.
 
 `check:install` defaults to Bun. Set `BB_INSTALL_NPM_CLI` to the absolute `npm-cli.js` shipped with the BB version under test for exact dependency-install parity (`--ignore-scripts --omit=dev --omit=optional`). Both modes invoke `bb plugin build` in a disposable checkout and make no provider requests. `check:release` honors the same setting.
 
