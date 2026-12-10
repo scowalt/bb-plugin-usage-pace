@@ -18,10 +18,9 @@ Provider usage card.
 - **Grok Build in the card.** bb's Grok provider reports no usage. Usage
   Pace adds a Grok Build tab with the weekly or monthly credits and their
   pace.
-- **Google Antigravity in the card.** bb's Antigravity provider reports no
-  usage. Usage Pace adds a Google Antigravity tab with each quota group's
-  five-hour and weekly windows and their pace. Another plugin can read the
-  same numbers from bb.
+- **Google Antigravity in the card.** bb's own Antigravity provider reports
+  its usage, so Usage Pace adds no tab of its own. The card's Antigravity tab
+  gets the same tick, band and hover lines as every other tab.
 - **Claude Code and Codex while disabled in bb.** bb's own providers stop
   reporting usage when disabled. Usage Pace then reads each machine's
   Claude Code or Codex login itself, so those accounts stay visible.
@@ -95,15 +94,11 @@ bb's provider picker shows it next to bb's own "Grok Build". It reads the
 Grok CLI login from `grok login` and asks xAI's billing service for the
 credit window. A setting turns this off.
 
-bb ships no Google Antigravity provider, so Usage Pace registers one, "Google
-Antigravity (usage)". It runs `agy acp` for threads, and model autopilot sends
-Gemini Neon threads to it. bb lists it only on machines where `agy` is
-installed. For usage it runs `agy -p /usage --output-format json`, and never reads agy's files or calls
-a Google service. A signed-out machine shows as unauthenticated. agy reports no
-account or plan, so none is shown. Usage Pace caches each machine's read for
-five minutes. The provider keeps a good read for up to five minutes, but bb
-stops its idle bridge after a minute, and the next read runs agy again. A
-setting turns this off.
+For Google Antigravity, Usage Pace registers a provider, "Google Antigravity
+(usage)". It runs `agy acp` for threads, and model autopilot sends Gemini Neon
+threads to it. bb lists it only on machines where `agy` is installed. It reads
+no usage: bb's own Antigravity provider (`acp-antigravity`) reports that, and
+autopilot reads Gemini's pace from it. A setting turns this provider off.
 
 Usage Pace is a fork of Usage Bar by Dmitrii Kapustin (MIT). The optional
 Usage Bar footer strip is still in the plugin, off by default. The Grok Build

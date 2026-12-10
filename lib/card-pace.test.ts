@@ -613,14 +613,13 @@ describe("failure notice", () => {
 
 describe("cardUsageRequest", () => {
   it("asks for the provider behind an open Antigravity or Grok tab", () => {
-    expect(cardUsageRequest(null, ["Google Antigravity (usage)"]).providerIds).toEqual(["usage-pace-antigravity"]);
+    const body = { result: { accounts: [{ id: "acp-antigravity", displayName: "Antigravity" }] } };
+    expect(cardUsageRequest(body, ["Antigravity"]).providerIds).toEqual(["acp-antigravity"]);
     expect(cardUsageRequest(null, ["Grok Build (usage)"]).providerIds).toEqual(["usage-pace-grok"]);
   });
 
   it("asks for every known provider when no tab is open", () => {
-    expect(cardUsageRequest(null, []).providerIds).toEqual(
-      expect.arrayContaining(["claude-code", "codex", "usage-pace-grok", "usage-pace-antigravity"]),
-    );
+    expect(cardUsageRequest(null, []).providerIds).toEqual(["claude-code", "codex", "usage-pace-grok"]);
   });
 });
 

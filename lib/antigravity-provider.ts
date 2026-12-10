@@ -23,7 +23,6 @@ export function registerAntigravityProvider(bb: BbPluginApi) {
     experimental_visibility: "installed",
     maintenance: {
       health: true,
-      usage: true,
     },
     capabilities: {
       supportsServiceTier: true,

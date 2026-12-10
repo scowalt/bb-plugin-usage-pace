@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { makeAccount, NOW, at } from "../tests/usage-fixtures";
-import { ANTIGRAVITY_PROVIDER_ID } from "./antigravity-provider";
 import {
   DEFAULT_BANDS_TEXT,
   GEMINI_NEON,
@@ -39,9 +38,13 @@ function claudeAt(pace: number, extra: Partial<UsageAccount> = {}): UsageAccount
 
 function geminiAccount(weeklyUsed: number, fiveHourUsed = 0, overrides: Partial<UsageAccount> = {}, resetsInHours = 84): UsageAccount {
   return makeAccount({
-    id: ANTIGRAVITY_PROVIDER_ID, displayName: "Google Antigravity (usage)", accountKey: null, accountEmail: null,
+    id: "acp-antigravity", displayName: "Antigravity", accountKey: null, accountEmail: null,
     plan: null, planLabel: null, weight: null,
-    windows: [weekly(weeklyUsed, resetsInHours, "Gemini Models"), fiveHour(fiveHourUsed, "Gemini Models")],
+    windows: [
+      { id: "0:Gemini Models: Weekly Limit", kind: "weekly", model: "Gemini", label: "Gemini Models: Weekly Limit", weekly: true, usedPercent: weeklyUsed, resetsAt: at(resetsInHours) },
+      { id: "1:Gemini Models: Five Hour Limit", kind: "five-hour", model: "Gemini", label: "Gemini Models: Five Hour Limit", weekly: false, usedPercent: fiveHourUsed, resetsAt: at(2) },
+      { id: "2:Claude and GPT models: Weekly Limit", kind: "weekly", model: "Claude and GPT", label: "Claude and GPT models: Weekly Limit", weekly: true, usedPercent: 99, resetsAt: at(resetsInHours) },
+    ],
     ...overrides,
   });
 }

@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakePluginHost, makeHostResponse } from "@get-bb/plugin-sdk/testing";
 import plugin from "./server";
 import { bankedResetsHostContract } from "./lib/banked-resets-host-contract";
-import { parseAgyUsage } from "./lib/antigravity-usage";
-import { agyFixture } from "./tests/fake-agy";
 import type { NewThreadExecutionChooser, NewThreadExecutionRequest } from "./lib/new-thread-seam";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -22,11 +20,28 @@ const request = (overrides: Partial<NewThreadExecutionRequest> = {}): NewThreadE
   ...overrides,
 });
 
+const BB_ANTIGRAVITY_RESOURCE = JSON.stringify(["server", "acp-antigravity"]);
+
+function bbAntigravity(method: string) {
+  if (method.endsWith("listResources")) return { resources: [{
+    id: BB_ANTIGRAVITY_RESOURCE, providerId: "acp-antigravity", label: "Antigravity", accountKey: null,
+    scope: { kind: "host", hostId: "server", hostName: "Server" },
+  }] };
+  return { accountKey: null, observedAt: Date.now(), usage: {
+    status: "ok", plan: null, accountEmail: null, planLabel: null,
+    windows: [
+      { kind: "weekly", id: "0:Gemini Models: Weekly Limit", label: "Gemini Models: Weekly Limit", usedPercent: 1, resetsAt: "2026-11-28T00:32:03.000Z", model: "Gemini", cost: null },
+      { kind: "five-hour", id: "1:Gemini Models: Five Hour Limit", label: "Gemini Models: Five Hour Limit", usedPercent: 1.01, resetsAt: "2026-11-21T05:32:03.000Z", model: "Gemini", cost: null },
+      { kind: "weekly", id: "2:Claude and GPT models: Weekly Limit", label: "Claude and GPT models: Weekly Limit", usedPercent: 0, resetsAt: "2026-11-28T00:35:39.000Z", model: "Claude and GPT", cost: null },
+    ],
+  } };
+}
+
 async function setup(options: { seam?: boolean; settings?: Record<string, boolean | string>; neon?: boolean; seamThrows?: boolean } = {}) {
   vi.useFakeTimers({ now: Date.parse("2026-11-20T21:00:00Z"), toFake: ["Date"] });
   const callHost = vi.fn(async ({ input }: { input: unknown }) => {
     const { providerId } = bankedResetsHostContract.readUsage.input.parse(input);
-    if (providerId === "usage-pace-antigravity") return { accountKey: null, usage: parseAgyUsage(JSON.parse(agyFixture("agy-usage.json"))) };
+    if (providerId !== "claude-code" && providerId !== "codex") throw new Error(`Usage Pace reads no usage for ${providerId}`);
     return { accountKey: "anthropic:account:uuid-1", usage: {
       status: "ok", plan: null, accountEmail: "one@example.test", planLabel: null,
       windows: [{ kind: "weekly", id: "0:Weekly limit", label: "Weekly limit", usedPercent: 60, resetsAt: "2026-11-24T00:00:00.000Z", model: null, cost: null }],
@@ -43,8 +58,9 @@ async function setup(options: { seam?: boolean; settings?: Record<string, boolea
       },
       system: { config: async () => ({ primaryHostId: "server" }) },
       plugins: {
-        experimental_discoverRpc: async () => [{ pluginId: "usage-pace", displayName: "Usage Pace" }],
-        callRpc: async ({ method, input }: { method: string; input: unknown }) => behavior!.callRpc(method, input),
+        experimental_discoverRpc: async () => [{ pluginId: "usage-pace", displayName: "Usage Pace" }, { pluginId: "provider-acp", displayName: "ACP providers" }],
+        callRpc: async ({ pluginId, method, input }: { pluginId: string; method: string; input: unknown }) =>
+          pluginId === "provider-acp" ? bbAntigravity(method) : behavior!.callRpc(method, input),
       },
     },
     experimental_callHostRpc: callHost,
