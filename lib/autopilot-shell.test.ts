@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NOW, at, makeAccount } from "../tests/usage-fixtures";
-import { ANTIGRAVITY_PROVIDER_ID } from "./antigravity-provider";
 import { GEMINI_NEON, OPUS, parseEffortBands, type UsageReading } from "./autopilot";
 import { COLD_WAIT_MS, RUNNABILITY_FRESH_MS, RUNNABILITY_RETRY_MS, createAutopilot } from "./autopilot-shell";
 
@@ -13,8 +12,8 @@ const claude = makeAccount({
   windows: [{ id: "weekly", kind: "weekly", model: null, label: "Weekly limit", weekly: true, usedPercent: 50, resetsAt: at(84) }],
 });
 const gemini = makeAccount({
-  id: ANTIGRAVITY_PROVIDER_ID, accountKey: null, weight: null, plan: null, hosts: [{ id: "mac", name: "Mac" }], signedOutHosts: [],
-  windows: [{ id: "gemini-weekly", kind: "weekly", model: "Gemini Models", label: "Gemini Models · Weekly", weekly: true, usedPercent: 5, resetsAt: at(84) }],
+  id: "acp-antigravity", accountKey: null, weight: null, plan: null, hosts: [{ id: "mac", name: "Mac" }], signedOutHosts: [],
+  windows: [{ id: "0:Gemini Models: Weekly Limit", kind: "weekly", model: "Gemini", label: "Gemini Models: Weekly Limit", weekly: true, usedPercent: 5, resetsAt: at(84) }],
 });
 const usage: UsageReading = { accounts: [claude, gemini], fetchedAt: new Date(NOW).toISOString() };
 
