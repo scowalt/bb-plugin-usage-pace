@@ -113,7 +113,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     antigravityUsage: {
       type: "boolean",
-      label: "Add the Google Antigravity (usage) agent that autopilot runs Gemini Neon on (takes effect after a plugin reload)",
+      label: "Keep the Google Antigravity (usage) agent for threads already on it (takes effect after a plugin reload)",
       default: true,
     },
     autopilot: {

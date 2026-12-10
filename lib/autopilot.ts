@@ -1,4 +1,3 @@
-import { ANTIGRAVITY_PROVIDER_ID } from "./antigravity-provider";
 import type { NewThreadExecutionRequest } from "./new-thread-seam";
 import { formatMoment, MIN_ELAPSED_FRACTION, paceForWindows } from "./pace";
 import { isWeeklyWindow, observationTime, onHost, usableOnHost, usageIsStale, type UsageAccount, type UsageWindow } from "./usage-accounts";
@@ -20,9 +19,11 @@ export const OPUS: AutopilotModel = {
   efforts: EFFORTS,
 };
 
+const BB_ANTIGRAVITY_PROVIDER_ID = "acp-antigravity";
+
 export const GEMINI_NEON: AutopilotModel = {
   name: "Gemini Neon",
-  providerId: ANTIGRAVITY_PROVIDER_ID,
+  providerId: BB_ANTIGRAVITY_PROVIDER_ID,
   model: "gemini-4-neon",
   efforts: ["low", "medium", "high", "xhigh"],
 };
@@ -35,7 +36,6 @@ export const DEFAULT_BANDS_TEXT = "0.7=max,0.9=xhigh,1.0=high,1.2=medium,low";
 export const GEMINI_PLAN_WEIGHT = 1;
 
 const CLAUDE_USAGE_ID = "claude-code";
-const GEMINI_USAGE_ID = "acp-antigravity";
 const GEMINI_USAGE_GROUP = "Gemini";
 
 export interface EffortBands {
@@ -222,7 +222,7 @@ function geminiStanding(usage: UsageReading, hostId: string | null, now: number)
   const group = (window: UsageWindow) => window.model === GEMINI_USAGE_GROUP;
   const candidates = usage.accounts
     .filter(account =>
-      account.id === GEMINI_USAGE_ID
+      account.id === BB_ANTIGRAVITY_PROVIDER_ID
       && account.status === "ok"
       && !usageIsStale(account, now)
       && availableOnHost(account, hostId)

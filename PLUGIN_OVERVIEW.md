@@ -95,10 +95,11 @@ Grok CLI login from `grok login` and asks xAI's billing service for the
 credit window. A setting turns this off.
 
 For Google Antigravity, Usage Pace registers a provider, "Google Antigravity
-(usage)". It runs `agy acp` for threads, and model autopilot sends Gemini Neon
-threads to it. bb lists it only on machines where `agy` is installed. It reads
-no usage: bb's own Antigravity provider (`acp-antigravity`) reports that, and
-autopilot reads Gemini's pace from it. A setting turns this provider off.
+(usage)". It runs `agy acp` for threads. Model autopilot no longer uses it: it
+runs Gemini Neon on bb's own Antigravity agent (`acp-antigravity`), which also
+reports the usage that autopilot reads. Usage Pace's agent stays only for
+threads already on it, and a later release will remove it. bb lists it only on
+machines where `agy` is installed. A setting turns this provider off.
 
 Usage Pace is a fork of Usage Bar by Dmitrii Kapustin (MIT). The optional
 Usage Bar footer strip is still in the plugin, off by default. The Grok Build
