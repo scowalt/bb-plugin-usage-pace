@@ -1,0 +1,4 @@
+run1-fixed-fast {"fixed":true,"slowSettings":false,"swapped":4,"delayed":0,"cached":"true","footer":["disclosure-usage-pace-usage-strip-1","trigger-bb--provider-usage-usage-1","trigger-usage-pace-usage-strip-1"]}
+run2-fixed-slow {"fixed":true,"slowSettings":true,"swapped":4,"delayed":1,"cached":"true","footer":["disclosure-usage-pace-usage-strip-1","trigger-bb--provider-usage-usage-1","trigger-usage-pace-usage-strip-1"]}
+run3-old-slow {"fixed":false,"slowSettings":true,"swapped":0,"delayed":1,"cached":"true","footer":["trigger-bb--provider-usage-usage-1"]}
+run4-fixed-slow-css {"fixed":true,"slowSettings":true,"swapped":4,"delayed":1,"files":["chunks/chunk-6DRBKEMB.js","app.js","app.css","chunks/chunk-XNSDJL5D.js"],"cached":"true","footer":["disclosure-usage-pace-usage-strip-1","trigger-bb--provider-usage-usage-1","trigger-usage-pace-usage-strip-1"]}

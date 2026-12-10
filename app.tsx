@@ -42,7 +42,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
-import { cn } from "@/lib/utils";
+import { cn, safeStorage } from "@/lib/utils";
 import { mountCardPace } from "@/lib/card-pace";
 import { compactUsageRows, type CompactUsageRow } from "@/lib/compact-usage";
 import { usageForDisplay } from "@/lib/usage-scope";
@@ -481,16 +481,28 @@ export function UsageOverlay() {
   );
 }
 
-async function stripEnabledAtStartup(): Promise<boolean> {
+const SHOW_STRIP_KEY = "usage-pace:show-strip";
+
+async function readShowStrip(): Promise<boolean | null> {
   try {
     const response = await fetch(`/api/v1/plugins/${PLUGIN_ID}/settings`, { signal: AbortSignal.timeout(5_000) });
     const body: unknown = await response.json();
-    if (!response.ok || typeof body !== "object" || body === null || Reflect.get(body, "ok") !== true) return false;
+    if (!response.ok || typeof body !== "object" || body === null || Reflect.get(body, "ok") !== true) return null;
     const values: unknown = Reflect.get(body, "values");
     return typeof values === "object" && values !== null && Reflect.get(values, "showStrip") === true;
   } catch {
-    return false;
+    return null;
   }
+}
+
+async function stripEnabledAtStartup(): Promise<boolean> {
+  const storage = safeStorage();
+  const showStrip = await readShowStrip();
+  if (showStrip === null) return storage?.getItem(SHOW_STRIP_KEY) === "true";
+  try {
+    storage?.setItem(SHOW_STRIP_KEY, String(showStrip));
+  } catch {}
+  return showStrip;
 }
 
 const showStripAtStartup = await stripEnabledAtStartup();

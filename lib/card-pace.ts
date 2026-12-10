@@ -1,5 +1,6 @@
 import { describeDelta, paceForWindows, type Pace, type PaceInput } from "./pace";
 import type { UsageAccount } from "./usage-accounts";
+import { safeStorage } from "./utils";
 
 const HEADER_SELECTOR = "[data-provider-usage-header]";
 const TICK_ATTR = "data-usage-pace-tick";
@@ -420,14 +421,6 @@ function clearFailure(status: HTMLElement) {
 function cardMachine(header: Element): string | null {
   const label = header.querySelector(`[aria-label^="${MACHINE_PREFIX}"]`)?.getAttribute("aria-label");
   return label?.slice(MACHINE_PREFIX.length) ?? null;
-}
-
-function safeStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
 }
 
 export function hideTabs(header: Element, hidden: readonly string[]) {
