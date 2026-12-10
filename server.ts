@@ -1,7 +1,6 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { ANTIGRAVITY_PROVIDER_ID, registerAntigravityProvider } from "./lib/antigravity-provider";
-import { createAntigravityUsageSource } from "./lib/antigravity-usage-source";
+import { registerAntigravityProvider } from "./lib/antigravity-provider";
 import { DEFAULT_BANDS_TEXT, parseEffortBands, type EffortBands, type UsageReading } from "./lib/autopilot";
 import { createAutopilot } from "./lib/autopilot-shell";
 import { hasNewThreadSeam, registerNewThreadChooser } from "./lib/new-thread-seam";
@@ -114,7 +113,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     antigravityUsage: {
       type: "boolean",
-      label: "Add Google Antigravity usage to bb's usage card (takes effect after a plugin reload)",
+      label: "Add the Google Antigravity (usage) agent that autopilot runs Gemini Neon on (takes effect after a plugin reload)",
       default: true,
     },
     autopilot: {
@@ -160,15 +159,11 @@ export default async function plugin(bb: BbPluginApi) {
     registerGrokProvider(bb);
     usageSources.push(createGrokUsageSource(bb));
   }
-  if (providerSettings.antigravityUsage !== false) {
-    registerAntigravityProvider(bb);
-    usageSources.push(createAntigravityUsageSource(bb, async (hostId) =>
-      (await hostEntry.call("readUsage", { providerId: ANTIGRAVITY_PROVIDER_ID }, { hostId, signal: bankedController.signal })).usage));
-  }
+  if (providerSettings.antigravityUsage !== false) registerAntigravityProvider(bb);
   bb.rpc.register(usageSourceContract, combineUsageSources(usageSources), {
     experimental_discoverable: true,
     experimental_description:
-      "Usage from Usage Pace: Grok Build and Google Antigravity, plus Claude Code and Codex on machines where bb's own provider is disabled. Inventory reads metadata only.",
+      "Usage from Usage Pace: Grok Build, plus Claude Code and Codex on machines where bb's own provider is disabled. Inventory reads metadata only.",
   });
   settings.onChange?.(async () => {
     await applySettings();

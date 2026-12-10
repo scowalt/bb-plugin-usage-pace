@@ -3,17 +3,16 @@ import {
   createBridgeIo,
   experimental_defineProviderBridge,
   type ProviderBridgeEntry,
-  type ProviderHealthResult,
-  type ProviderUsageResult,
 } from "@get-bb/plugin-sdk/provider-bridge";
 import { experimental_acpProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/acp";
 
 import { ANTIGRAVITY_PROVIDER_ID } from "./lib/antigravity-provider";
-import { readAgyUsage, readAntigravityHealth, readAntigravityUsage } from "./lib/antigravity-usage";
+import { readAntigravityHealth } from "./lib/antigravity-health";
 import { GROK_PROVIDER_ID } from "./lib/grok-provider";
 import { readGrokHealth, readGrokUsage } from "./lib/grok-usage";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
-import { bankedResetsHostContract, type UsageProviderId } from "./lib/banked-resets-host-contract";
+import { bankedResetsHostContract } from "./lib/banked-resets-host-contract";
+import type { ResetProviderId } from "./lib/banked-resets-contract";
 import { createBankedResetsReader } from "./lib/banked-resets";
 import { createClaudeLimitResetsReader } from "./lib/claude-limit-resets";
 import { createClaudeUsageReader, createCodexUsageReader, type HostUsage } from "./lib/subscription-usage";
@@ -22,10 +21,9 @@ const readBankedResets = createBankedResetsReader();
 const readClaudeLimitResets = createClaudeLimitResetsReader();
 const readClaudeUsage = createClaudeUsageReader();
 const readCodexUsage = createCodexUsageReader();
-const USAGE_READERS: Record<UsageProviderId, (signal: AbortSignal) => Promise<HostUsage>> = {
+const USAGE_READERS: Record<ResetProviderId, (signal: AbortSignal) => Promise<HostUsage>> = {
   "claude-code": readClaudeUsage,
   codex: readCodexUsage,
-  [ANTIGRAVITY_PROVIDER_ID]: async (signal) => ({ accountKey: null, usage: await readAgyUsage({ signal }) }),
 };
 export default experimental_defineHostEntry({
   contract: bankedResetsHostContract,
@@ -38,17 +36,16 @@ export default experimental_defineHostEntry({
 });
 
 const { sendResult, sendError } = createBridgeIo();
-const MAINTENANCE_METHODS = new Set(["provider/health", "provider/usage"]);
 const INVALID_PARAMS = -32602;
 
-type MaintenanceReaders = {
-  health: (providerOptions: unknown) => Promise<ProviderHealthResult>;
-  usage: (providerOptions: unknown) => Promise<ProviderUsageResult>;
-};
+type MaintenanceReaders = ReadonlyMap<string, (providerOptions: unknown) => Promise<unknown>>;
 
 const MAINTENANCE_READERS = new Map<string, MaintenanceReaders>([
-  [GROK_PROVIDER_ID, { health: readGrokHealth, usage: readGrokUsage }],
-  [ANTIGRAVITY_PROVIDER_ID, { health: readAntigravityHealth, usage: readAntigravityUsage }],
+  ["provider/health", new Map([
+    [GROK_PROVIDER_ID, readGrokHealth],
+    [ANTIGRAVITY_PROVIDER_ID, readAntigravityHealth],
+  ])],
+  ["provider/usage", new Map([[GROK_PROVIDER_ID, readGrokUsage]])],
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -66,17 +63,15 @@ function handleLine(line: string): void {
     return;
   }
 
-  if (
-    !isRecord(message) ||
-    typeof message.method !== "string" ||
-    !MAINTENANCE_METHODS.has(message.method) ||
-    message.id === undefined
-  ) {
+  const readers = isRecord(message) && typeof message.method === "string"
+    ? MAINTENANCE_READERS.get(message.method)
+    : undefined;
+  if (!isRecord(message) || readers === undefined || message.id === undefined) {
     experimental_acpProviderBridge.handleLine(line);
     return;
   }
 
-  void handleMaintenanceRequest(message).catch((error: unknown) => {
+  void handleMaintenanceRequest(readers, message).catch((error: unknown) => {
     sendError(
       message.id as string | number,
       -32603,
@@ -85,18 +80,15 @@ function handleLine(line: string): void {
   });
 }
 
-async function handleMaintenanceRequest(message: Record<string, unknown>): Promise<void> {
+async function handleMaintenanceRequest(readers: MaintenanceReaders, message: Record<string, unknown>): Promise<void> {
   const id = message.id as string | number;
   const params = isRecord(message.params) ? message.params : {};
-  const readers = typeof params.providerId === "string" ? MAINTENANCE_READERS.get(params.providerId) : undefined;
-  if (readers === undefined) {
-    sendError(id, INVALID_PARAMS, `No usage reader is registered for provider "${String(params.providerId)}".`);
+  const read = typeof params.providerId === "string" ? readers.get(params.providerId) : undefined;
+  if (read === undefined) {
+    sendError(id, INVALID_PARAMS, `No ${String(message.method)} reader is registered for provider "${String(params.providerId)}".`);
     return;
   }
-  const result = message.method === "provider/health"
-    ? await readers.health(params.providerOptions)
-    : await readers.usage(params.providerOptions);
-  sendResult(id, result);
+  sendResult(id, await read(params.providerOptions));
 }
 
 export const experimental_providerBridge: ProviderBridgeEntry = experimental_defineProviderBridge({

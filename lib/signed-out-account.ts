@@ -5,7 +5,7 @@ import type { SignedOutMachine } from "./signed-out-contract";
 export type Provider = Awaited<ReturnType<BbPluginApi["sdk"]["providers"]["list"]>>[number];
 export type Source = { pluginId: string; displayName: string };
 
-const names: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", "usage-pace-grok": "Grok Build (usage)", "usage-pace-antigravity": "Google Antigravity (usage)" };
+const names: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", "usage-pace-grok": "Grok Build (usage)" };
 const disabledProviderMarks: Record<string, { logoUrl: string; iconTint: { light: string; dark: string } | null }> = {
   "claude-code": { logoUrl: "/api/v1/system/providers/claude-code/logo", iconTint: { light: "#D97757", dark: "#D97757" } },
   codex: { logoUrl: "/api/v1/system/providers/codex/logo", iconTint: null },

@@ -35,7 +35,8 @@ export const DEFAULT_BANDS_TEXT = "0.7=max,0.9=xhigh,1.0=high,1.2=medium,low";
 export const GEMINI_PLAN_WEIGHT = 1;
 
 const CLAUDE_USAGE_ID = "claude-code";
-const GEMINI_USAGE_GROUP = "Gemini Models";
+const GEMINI_USAGE_ID = "acp-antigravity";
+const GEMINI_USAGE_GROUP = "Gemini";
 
 export interface EffortBands {
   steps: readonly { below: number; level: Effort }[];
@@ -221,7 +222,7 @@ function geminiStanding(usage: UsageReading, hostId: string | null, now: number)
   const group = (window: UsageWindow) => window.model === GEMINI_USAGE_GROUP;
   const candidates = usage.accounts
     .filter(account =>
-      account.id === ANTIGRAVITY_PROVIDER_ID
+      account.id === GEMINI_USAGE_ID
       && account.status === "ok"
       && !usageIsStale(account, now)
       && availableOnHost(account, hostId)
