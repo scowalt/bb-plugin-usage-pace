@@ -92,7 +92,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     poolWeights: {
       type: "string", label: "Pool weight overrides",
-      description: "email=positive weight pairs. Defaults to the plan's weekly limit as a multiple of Pro (Claude Max 5, Ultra 10); weekly pool numbers are estimates.", default: "",
+      description: "email=positive weight pairs. Defaults to the plan's weekly limit as a multiple of the $20 plan (Claude Max 5, Ultra 10; Codex Pro $100 10, Pro $200 20); weekly pool numbers are estimates.", default: "",
     },
     serverOnly: {
       type: "boolean",

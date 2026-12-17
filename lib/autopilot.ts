@@ -7,6 +7,8 @@ export type Effort = (typeof EFFORTS)[number];
 
 export interface AutopilotModel {
   name: string;
+  subscription: string;
+  agent: string;
   providerId: string;
   model: string;
   efforts: readonly Effort[];
@@ -14,6 +16,8 @@ export interface AutopilotModel {
 
 export const OPUS: AutopilotModel = {
   name: "Opus",
+  subscription: "Claude",
+  agent: "Pi",
   providerId: "pi",
   model: "claude-bridge/claude-opus-5-5",
   efforts: EFFORTS,
@@ -23,10 +27,25 @@ const BB_ANTIGRAVITY_PROVIDER_ID = "acp-antigravity";
 
 export const GEMINI_NEON: AutopilotModel = {
   name: "Gemini Neon",
+  subscription: "Gemini",
+  agent: "Antigravity",
   providerId: BB_ANTIGRAVITY_PROVIDER_ID,
   model: "gemini-4-neon",
   efforts: ["low", "medium", "high", "xhigh"],
 };
+
+const CODEX_PROVIDER_ID = "codex";
+
+export const CODEX_ASTRA: AutopilotModel = {
+  name: "Astra",
+  subscription: "Codex",
+  agent: "Codex",
+  providerId: CODEX_PROVIDER_ID,
+  model: "gpt-6.3-astra",
+  efforts: ["low", "medium", "high", "xhigh", "max"],
+};
+
+export const CHECKED_MODELS = [CODEX_ASTRA, GEMINI_NEON] as const;
 
 export const FIVE_HOUR_LIMIT_PERCENT = 85;
 export const WEEKLY_LIMIT_PERCENT = 90;
@@ -36,6 +55,7 @@ export const DEFAULT_BANDS_TEXT = "0.7=max,0.9=xhigh,1.0=high,1.2=medium,low";
 export const GEMINI_PLAN_WEIGHT = 1;
 
 const CLAUDE_USAGE_ID = "claude-code";
+const CODEX_USAGE_ID = "codex";
 const GEMINI_USAGE_GROUP = "Gemini";
 
 export interface EffortBands {
@@ -92,20 +112,22 @@ export interface ModelCatalog {
   models: readonly { model: string }[];
 }
 
-export function geminiRunnability(
+export function runnability(
+  candidate: AutopilotModel,
   providers: ReadonlyMap<string, boolean> | null,
   catalog: ModelCatalog | null,
   where: string,
 ): Runnability {
   const no = (reason: string): Runnability => ({ runnable: false, reason });
-  if (providers === null) return no(`could not check Antigravity on ${where}`);
-  if (providers.get(GEMINI_NEON.providerId) !== true) return no(`Antigravity is not available on ${where}`);
-  if (catalog === null) return no(`could not list Antigravity's models on ${where}`);
+  const { agent } = candidate;
+  if (providers === null) return no(`could not check ${agent} on ${where}`);
+  if (providers.get(candidate.providerId) !== true) return no(`${agent} is not available on ${where}`);
+  if (catalog === null) return no(`could not list ${agent}'s models on ${where}`);
   if (catalog.modelLoadError !== null) {
     const { code, detail } = catalog.modelLoadError;
-    return no(`Antigravity cannot start on ${where} (${detail ? `${code}: ${detail}` : code})`);
+    return no(`${agent} cannot start on ${where} (${detail ? `${code}: ${detail}` : code})`);
   }
-  if (!catalog.models.some(entry => entry.model === GEMINI_NEON.model)) return no(`Antigravity does not list ${GEMINI_NEON.model} on ${where}`);
+  if (!catalog.models.some(entry => entry.model === candidate.model)) return no(`${agent} does not list ${candidate.model} on ${where}`);
   return { runnable: true };
 }
 
@@ -121,9 +143,11 @@ export interface AutopilotSettings {
 
 export type AutopilotRequest = Pick<NewThreadExecutionRequest, "origin" | "requested" | "sources">;
 
+export type MachineCheck = ReadonlyMap<string, Runnability>;
+
 export interface AutopilotInput {
   usage: UsageReading | null;
-  gemini: Runnability;
+  machine: MachineCheck;
   hostId: string | null;
   settings: AutopilotSettings;
   request: AutopilotRequest;
@@ -183,9 +207,9 @@ function pacedRatio(parts: { weight: number; used: number; elapsed: number }[]):
   return parts.reduce((sum, part) => sum + part.weight * part.used, 0) / budget;
 }
 
-function claudeStanding(usage: UsageReading, hostId: string | null, now: number): Standing {
+function poolStanding(usageId: string, usage: UsageReading, hostId: string | null, now: number): Standing {
   const healthy = usage.accounts.filter(account =>
-    account.id === CLAUDE_USAGE_ID
+    account.id === usageId
     && account.status === "ok"
     && !usageIsStale(account, now)
     && availableOnHost(account, hostId));
@@ -248,49 +272,76 @@ function weightedMean(parts: SubPace[]): number | null {
 
 const namedEffort = (level: string | null): Effort | null => (level !== null && isEffort(level) ? level : null);
 
+interface Subscription {
+  model: AutopilotModel;
+  standing: Standing;
+  skipped: string | null;
+}
+
+const UNKNOWN: Standing = { pace: null, subPaces: [], blocked: null };
+
+function checkedSubscription(model: AutopilotModel, standing: Standing, machine: MachineCheck): Subscription {
+  const check = machine.get(model.providerId) ?? { runnable: false, reason: `could not check ${model.agent} in time` };
+  const skipped =
+    standing.blocked !== null ? standing.blocked
+      : !check.runnable ? check.reason
+        : standing.pace === null ? "its usage is unknown"
+          : null;
+  return { model, standing, skipped };
+}
+
+function subscriptions(input: AutopilotInput): { claude: Subscription; all: Subscription[] } {
+  const { usage, hostId, now } = input;
+  const read = (stand: (usage: UsageReading) => Standing) => (usage ? stand(usage) : UNKNOWN);
+  const standing = read(reading => poolStanding(CLAUDE_USAGE_ID, reading, hostId, now));
+  const claude = { model: OPUS, standing, skipped: standing.blocked };
+  return {
+    claude,
+    all: [
+      claude,
+      checkedSubscription(CODEX_ASTRA, read(reading => poolStanding(CODEX_USAGE_ID, reading, hostId, now)), input.machine),
+      checkedSubscription(GEMINI_NEON, read(reading => geminiStanding(reading, hostId, now)), input.machine),
+    ],
+  };
+}
+
+const paceText = (subscription: Subscription) =>
+  subscription.standing.pace === null ? `${subscription.model.subscription} usage unknown` : `${subscription.model.subscription} ${times(subscription.standing.pace)}`;
+
+function pick({ claude, all }: ReturnType<typeof subscriptions>): { winner: Subscription; why: string } {
+  const eligible = all.filter(subscription => subscription.skipped === null);
+  const skipNotes = all
+    .filter(subscription => subscription.skipped !== null)
+    .map(subscription => `; ${subscription.model.subscription} skipped (${subscription.skipped})`)
+    .join("");
+  if (eligible.length === 0) {
+    return { winner: claude, why: `all skipped (${all.map(subscription => `${subscription.model.subscription}: ${subscription.skipped}`).join("; ")})` };
+  }
+  if (claude.skipped === null && claude.standing.pace === null) {
+    const others = eligible.filter(subscription => subscription !== claude).map(paceText);
+    return { winner: claude, why: `Claude usage unknown${others.length > 0 ? `, vs ${others.join(", ")}` : ""}${skipNotes}` };
+  }
+  const paceOf = (subscription: Subscription) => subscription.standing.pace!;
+  const lowest = Math.min(...eligible.map(paceOf));
+  const winner = eligible.find(subscription => paceOf(subscription) <= lowest + TIE_PACE)!;
+  const rivals = eligible
+    .filter(subscription => subscription !== winner)
+    .map(subscription => `${paceText(subscription)}${Math.abs(paceOf(subscription) - paceOf(winner)) <= TIE_PACE ? " (a tie)" : ""}`);
+  return { winner, why: `weekly pace ${times(paceOf(winner))}${rivals.length > 0 ? ` vs ${rivals.join(", ")}` : ""}${skipNotes}` };
+}
+
 export function chooseExecution(input: AutopilotInput): AutopilotChoice | null {
-  const { usage, settings, request, now } = input;
+  const { settings, request, now } = input;
   if (!autopilotApplies(settings, request)) return null;
 
-  const claude = usage ? claudeStanding(usage, input.hostId, now) : { pace: null, subPaces: [], blocked: null };
-  const gemini = usage ? geminiStanding(usage, input.hostId, now) : { pace: null, subPaces: [], blocked: null };
-  const geminiSkipped =
-    gemini.blocked !== null ? gemini.blocked
-      : !input.gemini.runnable ? input.gemini.reason
-        : gemini.pace === null ? "its usage is unknown"
-          : null;
-
-  const claudePace = claude.pace === null ? "Claude usage unknown" : `Claude weekly pace ${times(claude.pace)}`;
-  const geminiPace = gemini.pace === null ? "Gemini usage unknown" : `Gemini weekly pace ${times(gemini.pace)}`;
-  let model: AutopilotModel;
-  let why: string;
-  if (geminiSkipped !== null) {
-    model = OPUS;
-    why = claude.blocked !== null
-      ? `both skipped (Claude: ${claude.blocked}; Gemini Neon: ${geminiSkipped})`
-      : `Gemini Neon skipped (${geminiSkipped}); ${claudePace}`;
-  } else if (claude.blocked !== null) {
-    model = GEMINI_NEON;
-    why = `Claude skipped (${claude.blocked}); ${geminiPace}`;
-  } else if (claude.pace === null || gemini.pace === null) {
-    model = OPUS;
-    why = `${claudePace}, ${geminiPace}`;
-  } else if (gemini.pace < claude.pace - TIE_PACE) {
-    model = GEMINI_NEON;
-    why = `weekly pace ${times(gemini.pace)} vs Claude ${times(claude.pace)}`;
-  } else {
-    model = OPUS;
-    why = Math.abs(gemini.pace - claude.pace) <= TIE_PACE
-      ? `weekly pace ${times(claude.pace)} vs Gemini Neon ${times(gemini.pace)} is a tie`
-      : `weekly pace ${times(claude.pace)} vs Gemini Neon ${times(gemini.pace)}`;
-  }
+  const candidates = subscriptions(input);
+  const { claude, all } = candidates;
+  const { winner, why } = pick(candidates);
+  const model = winner.model;
 
   const named = request.origin === "app" ? null : namedEffort(request.requested.reasoningLevel);
-  const counted = [
-    ...(claude.blocked === null ? claude.subPaces : []),
-    ...(geminiSkipped === null ? gemini.subPaces : []),
-  ];
-  const overall = weightedMean(counted.length > 0 ? counted : [...claude.subPaces, ...gemini.subPaces]);
+  const counted = all.filter(subscription => subscription.skipped === null).flatMap(subscription => subscription.standing.subPaces);
+  const overall = weightedMean(counted.length > 0 ? counted : all.flatMap(subscription => subscription.standing.subPaces));
   const wanted = named ?? effortForPace(settings.bands, overall);
   const level = clampEffort(model, wanted);
   const clamp = level === wanted ? "" : ` (${wanted} is not offered)`;
@@ -299,10 +350,11 @@ export function chooseExecution(input: AutopilotInput): AutopilotChoice | null {
     : overall === null
       ? `effort ${level}, overall pace unknown`
       : `effort ${level}${clamp} at overall pace ${times(overall)}`;
+  const savedResetBy = claude.standing.savedResetBy;
   return {
     providerId: model.providerId,
     model: model.model,
     reasoningLevel: level,
-    reason: `${model.name}: ${why}; ${effort}${claude.savedResetBy === undefined ? "" : `; Claude paced to use a saved reset by ${formatMoment(claude.savedResetBy, now)}`}`,
+    reason: `${model.name}: ${why}; ${effort}${savedResetBy === undefined ? "" : `; Claude paced to use a saved reset by ${formatMoment(savedResetBy, now)}`}`,
   };
 }

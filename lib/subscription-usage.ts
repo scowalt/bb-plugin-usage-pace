@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { codexHome, parseCodexLogin, readCodexAuth } from "./banked-resets";
 import { claudeConfigDir, readClaudeCredentials } from "./claude-limit-resets";
-import { currentClaudePlan } from "./usage-accounts";
+import { currentClaudePlan, currentCodexPlan } from "./usage-accounts";
 import type { SourceUsage, SourceWindow } from "./usage-source-contract";
 
 export type HostUsage = { accountKey: string | null; usage: SourceUsage };
@@ -149,8 +149,10 @@ export function normalizeCodexUsage(raw: unknown): Pick<Extract<SourceUsage, { s
   }
   const planType = parsed.data.plan_type;
   return {
-    plan: planType ? { id: planType, multiplier: null } : null,
-    planLabel: planType ? codexPlans[planType] ?? planType.charAt(0).toUpperCase() + planType.slice(1) : null,
+    ...currentCodexPlan({
+      plan: planType ? { id: planType, multiplier: null } : null,
+      planLabel: planType ? codexPlans[planType] ?? planType.charAt(0).toUpperCase() + planType.slice(1) : null,
+    }),
     windows,
   };
 }

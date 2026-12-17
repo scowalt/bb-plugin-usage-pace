@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountId, currentClaudePlan, isWeeklyWindow, mergeAccounts, parsePairs, signedOutLabel, usableOnHost, withAccountSettings } from "./usage-accounts";
+import { accountId, currentClaudePlan, currentCodexPlan, isWeeklyWindow, mergeAccounts, parsePairs, signedOutLabel, usableOnHost, withAccountSettings } from "./usage-accounts";
 import { makeAccount, NOW } from "../tests/usage-fixtures";
 import { paceForWindows } from "./pace";
 import type { UsageAccount } from "./usage-accounts";
@@ -86,6 +86,16 @@ it("shows Claude's current plan names and weighs plans by their weekly limit", (
   const unsized = { plan: { id: "max", multiplier: null }, planLabel: "Max" };
   expect(currentClaudePlan(unsized)).toBe(unsized);
   expect(withAccountSettings(makeAccount(currentClaudePlan({ plan: { id: "max", multiplier: 20 }, planLabel: "Max 20x" })), new Map(), new Map()).weight).toBe(10);
+});
+
+it("weighs Codex plans by their weekly limit as a multiple of Plus", () => {
+  const weightOf = (id: string) => withAccountSettings(makeAccount({ id: "codex", ...currentCodexPlan({ plan: { id, multiplier: null }, planLabel: id }) }), new Map(), new Map()).weight;
+  expect(weightOf("plus")).toBe(1);
+  expect(weightOf("prolite")).toBe(10);
+  expect(weightOf("pro")).toBe(20);
+  expect(weightOf("team")).toBeNull();
+  const none = { plan: null, planLabel: null };
+  expect(currentCodexPlan(none)).toBe(none);
 });
 
 describe("machines where an account is signed out", () => {

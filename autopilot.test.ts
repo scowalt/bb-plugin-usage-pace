@@ -133,7 +133,7 @@ describe("autopilot choices", () => {
     const { choose } = await setup();
     const choice = await choose(request());
     expect(choice).toMatchObject({ providerId: "acp-antigravity", model: "gemini-4-neon", reasoningLevel: "medium" });
-    expect(choice?.reason).toMatch(/^Gemini Neon: weekly pace 0\.\d\d× vs Claude 1\.\d\d×; effort medium at overall pace 1\.\d\d×/u);
+    expect(choice?.reason).toMatch(/^Gemini Neon: weekly pace 0\.\d\d× vs Claude 1\.\d\d×; Codex skipped \(Codex is not available on this machine\); effort medium at overall pace 1\.\d\d×/u);
   });
 
   it("picks Opus when Gemini Neon is not available on the machine", async () => {

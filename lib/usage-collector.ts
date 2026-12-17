@@ -1,6 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { accountSchema, currentClaudePlan, isWeeklyWindow, mergeAccounts, planSchema, scopeSchema, usageIsStale, windowKindSchema, type UsageAccount } from "./usage-accounts";
+import { accountSchema, currentClaudePlan, currentCodexPlan, isWeeklyWindow, mergeAccounts, planSchema, scopeSchema, usageIsStale, windowKindSchema, type UsageAccount } from "./usage-accounts";
 import { providerFields, signedOutAccount, type Provider, type Source } from "./signed-out-account";
 import { signedOutListMethod, signedOutListSchema } from "./signed-out-contract";
 
@@ -142,7 +142,9 @@ export function createUsageCollector(bb: Pick<BbPluginApi, "sdk">, signal: Abort
             sources: [{ pluginId: source.pluginId, label: source.displayName, resourceId: resource.id, scope }],
           });
           const planFields = (fields: Pick<UsageAccount, "plan" | "planLabel">) =>
-            resource.providerId === "claude-code" ? currentClaudePlan(fields) : fields;
+            resource.providerId === "claude-code" ? currentClaudePlan(fields)
+              : resource.providerId === "codex" ? currentCodexPlan(fields)
+                : fields;
           const measured = (value: z.infer<typeof measurementSchema>): UsageAccount => ({
             ...base, accountKey: value.accountKey, observedAt: value.observedAt, status: value.usage.status,
             accountEmail: value.usage.accountEmail, ...planFields(value.usage),
