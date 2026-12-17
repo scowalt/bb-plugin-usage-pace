@@ -168,7 +168,7 @@ Usage Pace can pick the model and effort of every new thread, so nobody picks a 
 
 It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). On an older bb the setting does nothing, and `bb usage-pace autopilot` says so. bb allows one chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
-**Which threads.** Only threads whose request names no provider and no model, from any origin: the CLI, an agent, a plugin, or the composer. A thread keeps any provider or model it names, including the one the composer shows when you press send, even if the composer filled it in from your last choice. bb's composer always sends a provider today, so autopilot chooses nothing for composer threads until the composer offers an Auto choice that sends neither. Follow-up messages and forks keep their thread's model.
+**Which threads.** Threads made in the composer, and threads made by the CLI, an agent or a plugin that name no provider and no model. In the composer, autopilot picks while the Auto switch is on. With Auto off, the thread keeps the provider and model the picker shows, changed or not (bb sends them as `explicit` since scowalt/bb#20), and a plugin's embedded composer keeps the model it named. A spawn that names a provider or a model keeps it. Follow-up messages and forks keep their thread's model.
 
 **Which model.** The one with the lowest weekly pace wins, so each subscription uses its quota at about the same rate. Pace is the share of the week's quota used divided by the share of the week that has passed.
 

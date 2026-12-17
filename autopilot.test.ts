@@ -15,8 +15,8 @@ const server = makeHostResponse({ id: "server", name: "Server", status: "connect
 
 const request = (overrides: Partial<NewThreadExecutionRequest> = {}): NewThreadExecutionRequest => ({
   projectId: "project", hostId: "server", origin: "app", originPluginId: null, parentThreadId: null,
-  requested: { providerId: null, model: null, reasoningLevel: null },
-  sources: { providerId: null, model: null, reasoningLevel: null },
+  requested: { providerId: "claude-code", model: "sonnet", reasoningLevel: null },
+  sources: { providerId: "client-preference", model: "client-preference", reasoningLevel: null },
   ...overrides,
 });
 
@@ -129,12 +129,6 @@ describe("autopilot registration", () => {
 });
 
 describe("autopilot choices", () => {
-  it("keeps the provider and model a composer thread shows, even a remembered one", async () => {
-    const { choose } = await setup();
-    const shown = { providerId: "codex", model: "gpt-6.3-astra", reasoningLevel: null };
-    expect(await choose(request({ requested: shown, sources: { providerId: "client-preference", model: "client-preference", reasoningLevel: null } }))).toBeNull();
-  });
-
   it("picks Gemini Neon for a composer thread when its pace is lower", async () => {
     const { choose } = await setup();
     const choice = await choose(request());

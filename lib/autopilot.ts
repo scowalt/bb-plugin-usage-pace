@@ -162,7 +162,9 @@ export interface AutopilotChoice {
 }
 
 export function autopilotApplies(settings: Pick<AutopilotSettings, "enabled">, request: AutopilotRequest): boolean {
-  return settings.enabled && request.requested.providerId === null && request.requested.model === null;
+  if (!settings.enabled) return false;
+  if (request.origin === "app") return request.sources.providerId !== "explicit" && request.sources.model !== "explicit";
+  return request.requested.providerId === null && request.requested.model === null;
 }
 
 interface SubPace {

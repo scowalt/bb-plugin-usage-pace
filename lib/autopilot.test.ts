@@ -66,7 +66,7 @@ const reading = (...groups: UsageAccount[][]): UsageReading => ({ accounts: grou
 function decide(usage: UsageReading | null, overrides: Partial<AutopilotInput> = {}) {
   return chooseExecution({
     usage, machine: bothRun, hostId: null, settings: { enabled: true, bands }, now: NOW,
-    request: { origin: "app", requested: { providerId: null, model: null, reasoningLevel: null }, sources: { providerId: null, model: null, reasoningLevel: null } },
+    request: { origin: "app", requested: { providerId: "pi", model: "claude-bridge/claude-opus-5-5", reasoningLevel: null }, sources: { providerId: "client-preference", model: "client-preference", reasoningLevel: null } },
     ...overrides,
   });
 }
@@ -492,21 +492,21 @@ describe("which requests autopilot covers", () => {
     sources: { providerId: providerId === null ? null : source, model: model === null ? null : source, reasoningLevel: null },
   });
 
-  it("never overrides a provider or model the composer shows, remembered or picked", () => {
-    for (const source of ["client-preference", "explicit"]) {
-      expect(autopilotApplies({ enabled: true }, request("app", "claude-code", "sonnet", source))).toBe(false);
-      expect(decide(reading(claudeAt(1.0)), { request: request("app", "codex", "gpt-6.3-astra", source) })).toBeNull();
+  it("covers composer threads whatever the remembered model", () => {
+    for (const source of [null, "client-preference"]) {
+      expect(autopilotApplies({ enabled: true }, request("app", "claude-code", "sonnet", source))).toBe(true);
+      expect(decide(reading(claudeAt(1.0)), { request: request("app", "claude-code", "sonnet", source) })).not.toBeNull();
     }
-    const providerOnly = { ...request("app", "codex", null, "client-preference") };
+  });
+
+  it("leaves a composer thread alone when someone or a plugin named its model", () => {
+    expect(autopilotApplies({ enabled: true }, request("app", "claude-code", "sonnet", "explicit"))).toBe(false);
+    expect(decide(reading(claudeAt(1.0)), { request: request("app", "claude-code", "sonnet", "explicit") })).toBeNull();
+    const providerOnly = { ...request("app", "pi", "claude-bridge/claude-opus-5-5", "client-preference"), sources: { providerId: "explicit", model: "client-preference", reasoningLevel: null } };
     expect(autopilotApplies({ enabled: true }, providerOnly)).toBe(false);
   });
 
-  it("covers a composer thread that names no provider and no model", () => {
-    expect(autopilotApplies({ enabled: true }, request("app", null, null))).toBe(true);
-    expect(decide(reading(claudeAt(1.0)), { request: request("app", null, null) })).not.toBeNull();
-  });
-
-  it("covers every other origin only when it names no provider and no model", () => {
+  it("covers other origins only when they name no provider and no model", () => {
     for (const origin of ["cli", "plugin", "sdk"]) {
       expect(autopilotApplies({ enabled: true }, request(origin, null, null))).toBe(true);
       expect(autopilotApplies({ enabled: true }, request(origin, "pi", null))).toBe(false);
