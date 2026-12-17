@@ -164,31 +164,33 @@ Turn it off with the *Keep the Google Antigravity (usage) agent for threads alre
 
 ## Model autopilot
 
-Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-5`) and Gemini Neon (`acp-antigravity`, `gemini-4-neon`), run on bb's own Antigravity agent, using the usage it already reads.
+Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-5`), Astra (`codex`, `gpt-6.3-astra`) on bb's Codex agent, and Gemini Neon (`acp-antigravity`, `gemini-4-neon`) on bb's own Antigravity agent, using the usage it already reads.
 
 It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). On an older bb the setting does nothing, and `bb usage-pace autopilot` says so. bb allows one chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
-**Which threads.** Threads made in the composer, and threads made by the CLI, an agent or a plugin that name no provider and no model. A composer thread keeps its model when a person picked it with the picker shown, or when a plugin's embedded composer named it; the composer's remembered model does not count. A spawn that names a provider or a model keeps it. Follow-up messages and forks keep their thread's model.
+**Which threads.** Threads made in the composer, and threads made by the CLI, an agent or a plugin that name no provider and no model. In the composer, autopilot picks while the Auto switch is on. With Auto off, the thread keeps the provider and model the picker shows, changed or not (bb sends them as `explicit` since scowalt/bb#20), and a plugin's embedded composer keeps the model it named. A spawn that names a provider or a model keeps it. Follow-up messages and forks keep their thread's model.
 
-**Which model.** The one with the lower weekly pace wins. Pace is the share of the week's quota used divided by the share of the week that has passed.
+**Which model.** The one with the lowest weekly pace wins, so each subscription uses its quota at about the same rate. Pace is the share of the week's quota used divided by the share of the week that has passed.
 
-- Claude uses the plan-weighted pool of your Claude accounts. Gemini uses the `Gemini Models: Weekly Limit` window of bb's Antigravity provider (`acp-antigravity`).
+- Claude uses the plan-weighted pool of your Claude accounts, and Codex the plan-weighted pool of your Codex (ChatGPT) accounts. Gemini uses the `Gemini Models: Weekly Limit` window of bb's Antigravity provider (`acp-antigravity`).
 - Early in a window the ratio is not shown, so autopilot divides used by elapsed time with elapsed time floored at 5%.
 - A subscription is skipped when its 5-hour window is at 85% or more, or its weekly use is at 90% or more. For Claude that means the pool's weekly use, or every account's 5-hour window. When every Claude account has a saved reset that clears its weekly limit, the weekly skip moves to 100%, so the quota gets used before the reset is redeemed.
 - A saved Claude reset that expires before the week ends moves Claude's pace target to that expiry (see [How pace is calculated](#how-pace-is-calculated)), which lowers its pace and raises effort. The reason then ends with `Claude paced to use a saved reset by Thu 22:00`.
-- Gemini Neon is also skipped when it cannot start on the thread's machine: `agy` is not installed there, bb's Antigravity provider is disabled, its model list failed to load, or `gemini-4-neon` is not listed. Autopilot reads this in the background and keeps a good answer for five minutes. It keeps a failure for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
-- Unknown usage, a tie (paces within 0.02) or both subscriptions skipped all go to Opus.
+- Astra and Gemini Neon are also skipped when they cannot start on the thread's machine: bb's Codex or Antigravity provider is not installed or is disabled there, its model list failed to load, or it does not list `gpt-6.3-astra` or `gemini-4-neon`. A machine whose Codex login has no subscription usage (an API key, or no login) has no Codex usage, so Astra is skipped there too. Autopilot reads this in the background and keeps a good answer for five minutes, and also an agent that is missing, disabled or does not list the model. It keeps any other failure (a failed read, or a model list that failed to load) for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
+- Unknown Claude usage and every subscription skipped go to Opus. Astra and Gemini Neon need known usage. Every pace within 0.02 of the lowest counts as a tie, and a tie goes to Opus, then Astra, then Gemini Neon.
 
-**Which effort.** It follows the overall pace: the mean of each subscription's weekly pace, weighted by its plan in units of a $20 monthly plan. A Claude Max 20x account counts 10, Max 5x 5, Pro 1, and the Google plan 1, so three Max 20x accounts outweigh Gemini 30 to 1. A subscription that was skipped for this thread (at its limit, or Gemini Neon unable to start on the machine) and one with unknown usage are left out, so an Opus thread on a machine without Antigravity takes its effort from Claude's pace alone. When both are skipped, the weighted mean of the paces it knows applies. A spawn that names only an effort keeps it, lowered to the nearest level the chosen model has. The default bands, in the `autopilotEffortBands` setting:
+**Which effort.** It follows the overall pace: the mean of each subscription's weekly pace, weighted by its plan in units of a $20 monthly plan. A Claude Max 20x (Ultra) account counts 10, Max 5x 5, Pro 1; Codex Plus counts 1, Pro $100 (`prolite`) 10, Pro $200 20, from OpenAI's statement that those plans give 10× and 20× Plus; and the Google plan counts 1. So three Max 20x accounts outweigh Gemini 30 to 1. A subscription that was skipped for this thread (at its limit, or Astra or Gemini Neon unable to start on the machine) and one with unknown usage are left out, so an Opus thread on a machine without Antigravity takes its effort from Claude's pace alone. When all are skipped, the weighted mean of the paces it knows applies. A spawn that names only an effort keeps it, lowered to the nearest level the chosen model has. The default bands, in the `autopilotEffortBands` setting:
 
-| Overall pace | Opus | Gemini Neon |
-| --- | --- | --- |
-| below 0.7× | max | xhigh (its top) |
-| 0.7× to 0.9× | xhigh | xhigh |
-| 0.9× to 1.0× | high | high |
-| 1.0× to 1.2× | medium | medium |
-| 1.2× and up | low | low |
-| unknown | high | high |
+| Overall pace | Opus | Astra | Gemini Neon |
+| --- | --- | --- | --- |
+| below 0.7× | max | max | xhigh (its top) |
+| 0.7× to 0.9× | xhigh | xhigh | xhigh |
+| 0.9× to 1.0× | high | high | high |
+| 1.0× to 1.2× | medium | medium | medium |
+| 1.2× and up | low | low | low |
+| unknown | high | high | high |
+
+Astra also lists `ultra` and `persistent`. Autopilot never picks them: `ultra` hands work to Codex's own subagents, which bb turns off, and `persistent` is not a level of the bands. A spawn that names either gets the band's level instead.
 
 The setting is written `0.7=max,0.9=xhigh,1.0=high,1.2=medium,low`: each number is the overall pace below which that level applies, and the last entry covers the rest. Text that does not parse is ignored with a logged warning, and the defaults apply. A level the model lacks drops to the nearest lower one.
 
@@ -198,7 +200,7 @@ To see what a new thread would get now, run `bb usage-pace autopilot` (add `--ho
 
 ```
 New threads get acp-antigravity · gemini-4-neon at effort xhigh.
-Why: Gemini Neon: weekly pace 0.00× vs Claude 0.97×; effort xhigh (max is not offered) at overall pace 0.48×
+Why: Gemini Neon: weekly pace 0.00× vs Claude 0.80×, Codex 0.40×; effort xhigh (max is not offered) at overall pace 0.57×
 ```
 
 ## Claude Code and Codex with bb's provider disabled

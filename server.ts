@@ -92,7 +92,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     poolWeights: {
       type: "string", label: "Pool weight overrides",
-      description: "email=positive weight pairs. Defaults to the plan's weekly limit as a multiple of Pro (Claude Max 5, Ultra 10); weekly pool numbers are estimates.", default: "",
+      description: "email=positive weight pairs. Defaults to the plan's weekly limit as a multiple of the $20 plan (Claude Max 5, Ultra 10; Codex Pro $100 10, Pro $200 20); weekly pool numbers are estimates.", default: "",
     },
     serverOnly: {
       type: "boolean",
@@ -119,7 +119,7 @@ export default async function plugin(bb: BbPluginApi) {
     autopilot: {
       type: "boolean",
       label: "Choose each new thread's model and effort",
-      description: "Picks Opus or Gemini Neon from subscription pace, and sets the effort from overall pace. Applies to threads that name no model. Needs a bb with the new-thread chooser.",
+      description: "Picks Opus, Codex Astra or Gemini Neon from subscription pace, and sets the effort from overall pace. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser.",
       default: true,
     },
     autopilotEffortBands: {
