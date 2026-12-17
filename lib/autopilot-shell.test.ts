@@ -104,6 +104,14 @@ describe("the autopilot shell", () => {
     await vi.waitFor(async () => expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId));
   });
 
+  it("does not recheck soon, or wait, on a machine that simply has no Codex", async () => {
+    const { autopilot, bb, clock } = setup({ list: async () => [{ id: GEMINI_NEON.providerId, available: true }] });
+    expect((await autopilot.choose(appRequest))?.providerId).toBe(GEMINI_NEON.providerId);
+    clock.now += RUNNABILITY_RETRY_MS + 1;
+    expect((await autopilot.choose(appRequest))?.providerId).toBe(GEMINI_NEON.providerId);
+    expect(bb.sdk.providers.list).toHaveBeenCalledTimes(1);
+  });
+
   it("checks again soon after Gemini Neon could not start, and waits for that check", async () => {
     const hostDown = { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] };
     const { autopilot, clock, geminiModels } = setup({ models: async () => hostDown });

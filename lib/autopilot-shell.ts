@@ -36,7 +36,7 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T | undefined> {
 }
 
 function unchecked(reason: (agent: string) => string): MachineCheck {
-  return new Map(CHECKED_MODELS.map(candidate => [candidate.providerId, { runnable: false, reason: reason(candidate.agent) }] as const));
+  return new Map(CHECKED_MODELS.map(candidate => [candidate.providerId, { runnable: false, reason: reason(candidate.agent), settled: false }] as const));
 }
 
 function messageOf(error: unknown): string {
@@ -84,7 +84,7 @@ export function createAutopilot(deps: AutopilotDeps): Autopilot {
   async function machineCheck(hostId: string): Promise<MachineCheck> {
     const entry = known.get(hostId);
     const age = entry ? now() - entry.at : Infinity;
-    const blocked = entry !== undefined && [...entry.value.values()].some(check => !check.runnable);
+    const blocked = entry !== undefined && [...entry.value.values()].some(check => !check.runnable && !check.settled);
     if (age > (blocked ? RUNNABILITY_RETRY_MS : RUNNABILITY_FRESH_MS)) {
       const refreshing = refresh(hostId);
       if (blocked || age > RUNNABILITY_STALE_MS) await within(COLD_WAIT_MS, refreshing);

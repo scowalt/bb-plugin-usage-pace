@@ -105,7 +105,7 @@ export function clampEffort(model: AutopilotModel, wanted: Effort): Effort {
   return allowed[allowed.length - 1] ?? model.efforts[0]!;
 }
 
-export type Runnability = { runnable: true } | { runnable: false; reason: string };
+export type Runnability = { runnable: true } | { runnable: false; reason: string; settled: boolean };
 
 export interface ModelCatalog {
   modelLoadError: { code: string; detail?: string | null } | null;
@@ -118,16 +118,17 @@ export function runnability(
   catalog: ModelCatalog | null,
   where: string,
 ): Runnability {
-  const no = (reason: string): Runnability => ({ runnable: false, reason });
+  const failed = (reason: string): Runnability => ({ runnable: false, reason, settled: false });
+  const absent = (reason: string): Runnability => ({ runnable: false, reason, settled: true });
   const { agent } = candidate;
-  if (providers === null) return no(`could not check ${agent} on ${where}`);
-  if (providers.get(candidate.providerId) !== true) return no(`${agent} is not available on ${where}`);
-  if (catalog === null) return no(`could not list ${agent}'s models on ${where}`);
+  if (providers === null) return failed(`could not check ${agent} on ${where}`);
+  if (providers.get(candidate.providerId) !== true) return absent(`${agent} is not available on ${where}`);
+  if (catalog === null) return failed(`could not list ${agent}'s models on ${where}`);
   if (catalog.modelLoadError !== null) {
     const { code, detail } = catalog.modelLoadError;
-    return no(`${agent} cannot start on ${where} (${detail ? `${code}: ${detail}` : code})`);
+    return failed(`${agent} cannot start on ${where} (${detail ? `${code}: ${detail}` : code})`);
   }
-  if (!catalog.models.some(entry => entry.model === candidate.model)) return no(`${agent} does not list ${candidate.model} on ${where}`);
+  if (!catalog.models.some(entry => entry.model === candidate.model)) return absent(`${agent} does not list ${candidate.model} on ${where}`);
   return { runnable: true };
 }
 
@@ -281,7 +282,7 @@ interface Subscription {
 const UNKNOWN: Standing = { pace: null, subPaces: [], blocked: null };
 
 function checkedSubscription(model: AutopilotModel, standing: Standing, machine: MachineCheck): Subscription {
-  const check = machine.get(model.providerId) ?? { runnable: false, reason: `could not check ${model.agent} in time` };
+  const check = machine.get(model.providerId) ?? { runnable: false, reason: `could not check ${model.agent} in time`, settled: false };
   const skipped =
     standing.blocked !== null ? standing.blocked
       : !check.runnable ? check.reason
@@ -326,7 +327,7 @@ function pick({ claude, all }: ReturnType<typeof subscriptions>): { winner: Subs
   const winner = eligible.find(subscription => paceOf(subscription) <= lowest + TIE_PACE)!;
   const rivals = eligible
     .filter(subscription => subscription !== winner)
-    .map(subscription => `${paceText(subscription)}${Math.abs(paceOf(subscription) - paceOf(winner)) <= TIE_PACE ? " (a tie)" : ""}`);
+    .map(subscription => `${paceText(subscription)}${paceOf(subscription) <= lowest + TIE_PACE ? " (a tie)" : ""}`);
   return { winner, why: `weekly pace ${times(paceOf(winner))}${rivals.length > 0 ? ` vs ${rivals.join(", ")}` : ""}${skipNotes}` };
 }
 

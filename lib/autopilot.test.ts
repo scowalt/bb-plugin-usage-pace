@@ -225,7 +225,7 @@ describe("skipping a subscription", () => {
   });
 
   it("goes to Opus when Gemini Neon cannot start on the machine", () => {
-    const blocked: Runnability = { runnable: false, reason: "Antigravity is not available on this machine" };
+    const blocked: Runnability = { runnable: false, reason: "Antigravity is not available on this machine", settled: true };
     const choice = decide(reading(claudeAt(1.0), [geminiAccount(0)]), { machine: machineWith(blocked) });
     expect(choice?.providerId).toBe(OPUS.providerId);
     expect(choice?.reason).toContain("Gemini skipped (Antigravity is not available on this machine)");
@@ -344,7 +344,7 @@ describe("effort", () => {
   });
 
   it("leaves a skipped subscription out of the overall pace", () => {
-    const withoutAntigravity = decide(reading(claudeAt(0.8), [geminiAccount(60)]), { machine: machineWith({ runnable: false, reason: "Antigravity is not available on this machine" }) });
+    const withoutAntigravity = decide(reading(claudeAt(0.8), [geminiAccount(60)]), { machine: machineWith({ runnable: false, reason: "Antigravity is not available on this machine", settled: true }) });
     expect(withoutAntigravity?.providerId).toBe(OPUS.providerId);
     expect(withoutAntigravity?.reasoningLevel).toBe("xhigh");
     expect(withoutAntigravity?.reason).toContain("overall pace 0.80×");
@@ -357,7 +357,7 @@ describe("effort", () => {
   });
 
   it("uses both known paces when both subscriptions are skipped", () => {
-    const choice = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [geminiAccount(60)]), { machine: machineWith({ runnable: false, reason: "no Antigravity" }) });
+    const choice = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [geminiAccount(60)]), { machine: machineWith({ runnable: false, reason: "no Antigravity", settled: true }) });
     expect(choice?.providerId).toBe(OPUS.providerId);
     expect(choice?.reasoningLevel).toBe("low");
   });
@@ -406,10 +406,13 @@ describe("Codex Astra", () => {
     const codex = decide(reading(claudeAt(1.0), [geminiAccount(30)], [codexAccount(30.5)]));
     expect(codex?.providerId).toBe(CODEX_ASTRA.providerId);
     expect(codex?.reason).toContain("Gemini 0.60× (a tie)");
+     const nearLowest = decide(reading(claudeAt(0.5), [geminiAccount(23.5)], [codexAccount(24.25)]));
+    expect(nearLowest?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(nearLowest?.reason).toContain("vs Claude 0.50×, Gemini 0.47× (a tie)");
   });
 
   it("is skipped where Codex cannot start, and the next lowest pace wins", () => {
-    const blocked = { runnable: false, reason: "Codex is not available on this machine" } as const;
+    const blocked = { runnable: false, reason: "Codex is not available on this machine", settled: true } as const;
     const choice = decide(reading(claudeAt(1.0), [geminiAccount(45)], [codexAccount(10)]), { machine: machineWith(runnable, blocked) });
     expect(choice?.providerId).toBe(GEMINI_NEON.providerId);
     expect(choice?.reason).toContain("Codex skipped (Codex is not available on this machine)");
@@ -543,14 +546,14 @@ describe("runnability", () => {
   });
 
   it.each([
-    ["providers unreadable", null, listed, "could not check Antigravity on Mac"],
-    ["provider missing", new Map(), listed, "Antigravity is not available on Mac"],
-    ["provider disabled", new Map([[GEMINI_NEON.providerId, false]]), listed, "Antigravity is not available on Mac"],
-    ["catalog unreadable", available, null, "could not list Antigravity's models on Mac"],
-    ["model load error", available, { modelLoadError: { code: "missing_executable" }, models: [] }, "Antigravity cannot start on Mac (missing_executable)"],
-    ["model load error with detail", available, { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] }, "Antigravity cannot start on Mac (failed: Host is not connected)"],
-    ["model not listed", available, { modelLoadError: null, models: [{ model: "gemini-4-argon" }] }, "Antigravity does not list gemini-4-neon on Mac"],
-  ] as const)("is not runnable when %s", (_name, providers, catalog, reason) => {
-    expect(runnability(GEMINI_NEON, providers, catalog, "Mac")).toEqual({ runnable: false, reason });
+    ["providers unreadable", null, listed, "could not check Antigravity on Mac", false],
+    ["provider missing", new Map(), listed, "Antigravity is not available on Mac", true],
+    ["provider disabled", new Map([[GEMINI_NEON.providerId, false]]), listed, "Antigravity is not available on Mac", true],
+    ["catalog unreadable", available, null, "could not list Antigravity's models on Mac", false],
+    ["model load error", available, { modelLoadError: { code: "missing_executable" }, models: [] }, "Antigravity cannot start on Mac (missing_executable)", false],
+    ["model load error with detail", available, { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] }, "Antigravity cannot start on Mac (failed: Host is not connected)", false],
+    ["model not listed", available, { modelLoadError: null, models: [{ model: "gemini-4-argon" }] }, "Antigravity does not list gemini-4-neon on Mac", true],
+  ] as const)("is not runnable when %s", (_name, providers, catalog, reason, settled) => {
+    expect(runnability(GEMINI_NEON, providers, catalog, "Mac")).toEqual({ runnable: false, reason, settled });
   });
 });
