@@ -98,6 +98,14 @@ it("weighs Codex plans by their weekly limit as a multiple of Plus", () => {
   expect(currentCodexPlan(none)).toBe(none);
 });
 
+it("names each Codex tier by its price, since the API calls the $100 Pro plan prolite", () => {
+  const labelOf = (id: string, planLabel: string) => currentCodexPlan({ plan: { id, multiplier: null }, planLabel }).planLabel;
+  expect(labelOf("prolite", "Prolite")).toBe("Pro $100");
+  expect(labelOf("pro", "Pro")).toBe("Pro $200");
+  expect(labelOf("plus", "Plus")).toBe("Plus");
+  expect(labelOf("team", "Team")).toBe("Team");
+});
+
 describe("machines where an account is signed out", () => {
   const shared = (overrides: Partial<UsageAccount> = {}) => makeAccount({
     hostId: "", hostName: "Claude Accounts", hosts: [], sources: [{ pluginId: "claude-accounts", label: "Claude Accounts", resourceId: "a", scope: { kind: "shared" } }], ...overrides,
