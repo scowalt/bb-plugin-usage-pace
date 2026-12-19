@@ -111,7 +111,7 @@ describe("Codex usage reader", () => {
     expect(result).toEqual({
       accountKey: "openai:chatgpt:acct-1",
       usage: {
-        status: "ok", accountEmail: "one@example.test", planLabel: "Pro", plan: { id: "pro", multiplier: 20 },
+        status: "ok", accountEmail: "one@example.test", planLabel: "Pro $200", plan: { id: "pro", multiplier: 20 },
         windows: [
           { kind: "five-hour", id: "0:Current session", label: "Current session", usedPercent: 22, resetsAt: new Date(NOW + 3_600_000).toISOString(), model: null, cost: null },
           { kind: "weekly", id: "1:Weekly limit", label: "Weekly limit", usedPercent: 64, resetsAt: new Date(NOW + 86_400_000).toISOString(), model: null, cost: null },

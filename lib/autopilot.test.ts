@@ -55,7 +55,7 @@ function geminiAccount(weeklyUsed: number, fiveHourUsed = 0, overrides: Partial<
 function codexAccount(weeklyUsed: number, overrides: Partial<UsageAccount> = {}): UsageAccount {
   return makeAccount({
     id: "codex", displayName: "Codex", accountKey: "openai:chatgpt:c", accountEmail: "c@example.test",
-    plan: { id: "prolite", multiplier: 10 }, planLabel: "Prolite", weight: 10,
+    plan: { id: "prolite", multiplier: 10 }, planLabel: "Pro $100", weight: 10,
     windows: [weekly(weeklyUsed)],
     ...overrides,
   });

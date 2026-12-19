@@ -62,12 +62,16 @@ export function currentClaudePlan(fields: PlanFields): PlanFields {
   return fields;
 }
 
-export const CODEX_PLAN_WEIGHTS: Readonly<Record<string, number>> = { plus: 1, prolite: 10, pro: 20 };
+const CODEX_SIZED_PLANS: Readonly<Record<string, { multiplier: number; label: string }>> = {
+  plus: { multiplier: 1, label: "Plus" },
+  prolite: { multiplier: 10, label: "Pro $100" },
+  pro: { multiplier: 20, label: "Pro $200" },
+};
 
 export function currentCodexPlan(fields: PlanFields): PlanFields {
   const id = fields.plan?.id.toLowerCase();
-  const multiplier = id === undefined ? undefined : CODEX_PLAN_WEIGHTS[id];
-  return multiplier === undefined || fields.plan === null ? fields : { ...fields, plan: { ...fields.plan, multiplier } };
+  const sized = id === undefined ? undefined : CODEX_SIZED_PLANS[id];
+  return sized === undefined || fields.plan === null ? fields : { plan: { ...fields.plan, multiplier: sized.multiplier }, planLabel: sized.label };
 }
 
 function planWeight(plan: UsageAccount["plan"]): number | null {
