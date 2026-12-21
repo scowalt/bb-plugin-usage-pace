@@ -139,7 +139,7 @@ describe("autopilot choices", () => {
   it("picks Opus when Gemini Neon is not available on the machine", async () => {
     const { choose } = await setup({ neon: false });
     const choice = await choose(request());
-    expect(choice).toMatchObject({ providerId: "pi", model: "claude-bridge/claude-opus-5-5" });
+    expect(choice).toMatchObject({ providerId: "pi", model: "claude-bridge/claude-opus-5-6" });
     expect(choice?.reason).toContain("Antigravity is not available on this machine");
   });
 
