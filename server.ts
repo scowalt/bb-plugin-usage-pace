@@ -12,6 +12,7 @@ import { describePace, paceForWindows } from "./lib/pace";
 import { createTokenTotals } from "./lib/token-totals";
 import { bankedResetsSchema, bankedResetsUnavailable, resetProviderSchema, type BankedResets, type ResetProviderId } from "./lib/banked-resets-contract";
 import { bankedResetsHostContract } from "./lib/banked-resets-host-contract";
+import { resolveHost, type HostResolution } from "./lib/resolve-host";
 
 import { accountLocation, accountSchema, distinctAccountLabel, lastReadDescription, observationTime, parsePairs, signedOutLabel, staleUsageReason, usageIsStale, withAccountSettings, type UsageAccount } from "./lib/usage-accounts";
 import { createUsageCollector } from "./lib/usage-collector";
@@ -20,6 +21,8 @@ import { accountWithPace, usageCliSchema } from "./lib/usage-cli";
 import { describePool, poolSchema, usagePools } from "./lib/usage-pools";
 export { isWeeklyLabel } from "./lib/usage-accounts";
 export type { UsageAccount, UsageProvider, UsageWindow } from "./lib/usage-accounts";
+
+const AUTOPILOT_USAGE = "bb usage-pace autopilot [--json] [--host <id-or-name>]";
 
 const snapshotSchema = z.object({
   accounts: z.array(accountSchema).optional(),
@@ -251,16 +254,27 @@ export default async function plugin(bb: BbPluginApi) {
   registerAutopilot();
 
   async function autopilotCli(args: string[]) {
-    const usage = "Usage: bb usage-pace autopilot [--json] [--host <id>]";
+    const usage = `Usage: ${AUTOPILOT_USAGE}`;
     let json = false;
-    let hostId: string | null = null;
+    let host: string | null = null;
     for (let index = 0; index < args.length; index++) {
       const arg = args[index]!;
       if (arg === "--json") json = true;
       else if (arg === "--host" || arg.startsWith("--host=")) {
-        hostId = arg === "--host" ? (args[++index] ?? "") : arg.slice("--host=".length);
-        if (hostId === "" || hostId.startsWith("--")) return { exitCode: 1, stderr: `--host needs a machine id.\n${usage}` };
+        host = arg === "--host" ? (args[++index] ?? "") : arg.slice("--host=".length);
+        if (host.trim() === "" || host.startsWith("--")) return { exitCode: 1, stderr: `--host needs a machine id or name.\n${usage}` };
       } else return { exitCode: 1, stderr: usage };
+    }
+    let hostId: string | null = null;
+    if (host !== null) {
+      let resolved: HostResolution;
+      try {
+        resolved = resolveHost(await bb.sdk.hosts.list(), host);
+      } catch (error) {
+        return { exitCode: 1, stderr: `Could not list machines to find '${host}': ${error instanceof Error ? error.message : String(error)}` };
+      }
+      if (resolved.kind === "error") return { exitCode: 1, stderr: resolved.message };
+      hostId = resolved.hostId;
     }
     const choice = await autopilot.choose({ origin: "cli", hostId, requested: { providerId: null, model: null, reasoningLevel: null }, sources: { providerId: null, model: null, reasoningLevel: null } });
     if (json) return { exitCode: 0, stdout: JSON.stringify({ enabled: autopilotEnabled, active: autopilotRegistered, hostId, choice }) };
@@ -373,7 +387,7 @@ export default async function plugin(bb: BbPluginApi) {
   const usageText = [
     "Usage:",
     "  bb usage-pace [--all] [--force] [--json]",
-    "  bb usage-pace autopilot [--json] [--host <id>]",
+    `  ${AUTOPILOT_USAGE}`,
     "",
     "  --resets read-only Codex banked resets (primary host; --json for details)",
     "  --tokens total tokens across BB for today and this month (JSON)",
@@ -396,7 +410,7 @@ export default async function plugin(bb: BbPluginApi) {
       {
         name: "autopilot",
         summary: "Print the model and effort a new thread would get now, and why",
-        usage: "bb usage-pace autopilot [--json] [--host <id>]",
+        usage: AUTOPILOT_USAGE,
       },
     ],
     async run(argv) {
