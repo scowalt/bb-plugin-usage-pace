@@ -37,7 +37,7 @@ function bbAntigravity(method: string) {
   } };
 }
 
-async function setup(options: { seam?: boolean; settings?: Record<string, boolean | string>; neon?: boolean; seamThrows?: boolean } = {}) {
+async function setup(options: { seam?: boolean; settings?: Record<string, boolean | string>; neon?: boolean; seamThrows?: boolean; hosts?: ReturnType<typeof makeHostResponse>[] } = {}) {
   vi.useFakeTimers({ now: Date.parse("2026-11-20T21:00:00Z"), toFake: ["Date"] });
   const callHost = vi.fn(async ({ input }: { input: unknown }) => {
     const { providerId } = bankedResetsHostContract.readUsage.input.parse(input);
@@ -51,7 +51,7 @@ async function setup(options: { seam?: boolean; settings?: Record<string, boolea
   const { bb, harness } = createFakePluginHost({
     pluginId: "usage-pace", settings: { grokUsage: false, ...options.settings },
     sdk: {
-      hosts: { list: async () => [server] },
+      hosts: { list: async () => options.hosts ?? [server] },
       providers: {
         list: async () => [{ id: "usage-pace-antigravity", available: true }, { id: "acp-antigravity", available: options.neon !== false }],
         models: async () => ({ modelLoadError: null, models: [{ model: "gemini-4-neon" }] }),
@@ -168,6 +168,30 @@ describe("bb usage-pace autopilot", () => {
     }
   });
 
+  it("gives a machine's name the same choice as its id", async () => {
+    const { harness } = await setup();
+    const byId = JSON.parse((await harness.behavior.runCli(["autopilot", "--json", "--host", "server"])).stdout ?? "");
+    const byName = JSON.parse((await harness.behavior.runCli(["autopilot", "--json", "--host", "Server"])).stdout ?? "");
+    expect(byName).toEqual(byId);
+  });
+
+  it("prefers an exact id over another machine's name", async () => {
+    const other = makeHostResponse({ id: "other", name: "server", status: "connected" });
+    const { harness } = await setup({ hosts: [server, other] });
+    expect(JSON.parse((await harness.behavior.runCli(["autopilot", "--json", "--host", "server"])).stdout ?? "")).toMatchObject({ hostId: "server" });
+  });
+
+  it("fails on an unknown or ambiguous machine before choosing", async () => {
+    const twin = makeHostResponse({ id: "twin", name: "Server", status: "connected" });
+    const { harness } = await setup({ hosts: [server, twin] });
+    const unknown = await harness.behavior.runCli(["autopilot", "--json", "--host", "nosuchmachine"]);
+    expect(unknown).toMatchObject({ exitCode: 1, stdout: "" });
+    expect(unknown.stderr).toContain("Machine 'nosuchmachine' was not found. Available machines: Server (server), Server (twin).");
+    const ambiguous = await harness.behavior.runCli(["autopilot", "--host", "Server"]);
+    expect(ambiguous.exitCode).toBe(1);
+    expect(ambiguous.stderr).toContain("Machine name 'Server' is ambiguous. Matches: Server (server), Server (twin).");
+  });
+
   it("says autopilot is off when the setting is off", async () => {
     const { harness } = await setup({ settings: { autopilot: false } });
     expect((await harness.behavior.runCli(["autopilot"])).stdout).toContain("Autopilot is off");
@@ -178,7 +202,7 @@ describe("bb usage-pace autopilot", () => {
     const { harness } = await setup();
     const unknown = await harness.behavior.runCli(["autopilot", "--bogus"]);
     expect(unknown.exitCode).toBe(1);
-    expect(unknown.stderr).toContain("bb usage-pace autopilot [--json] [--host <id>]");
+    expect(unknown.stderr).toContain("bb usage-pace autopilot [--json] [--host <id-or-name>]");
     const missing = await harness.behavior.runCli(["autopilot", "--host"]);
     expect(missing.exitCode).toBe(1);
     expect(missing.stderr).toContain("--host needs a machine id");
