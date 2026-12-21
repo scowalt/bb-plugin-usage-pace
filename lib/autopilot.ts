@@ -19,7 +19,7 @@ export const OPUS: AutopilotModel = {
   subscription: "Claude",
   agent: "Pi",
   providerId: "pi",
-  model: "claude-bridge/claude-opus-5-5",
+  model: "claude-bridge/claude-opus-5-6",
   efforts: EFFORTS,
 };
 

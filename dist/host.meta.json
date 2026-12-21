@@ -5,7 +5,7 @@
   "pluginId": "usage-pace",
   "pluginVersion": "0.5.8",
   "builtWith": {
-    "bbVersion": "0.52.1-fork.68",
+    "bbVersion": "0.52.1-fork.69",
     "pluginSdkVersion": "0.6.329"
   },
   "artifactDigest": "70e766100bc86f37bed8d0c3b579eaaad7bdde413063d0ff732b3948f86a6f0b"

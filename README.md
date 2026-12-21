@@ -164,7 +164,7 @@ Turn it off with the *Keep the Google Antigravity (usage) agent for threads alre
 
 ## Model autopilot
 
-Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-5`), Astra (`codex`, `gpt-6.3-astra`) on bb's Codex agent, and Gemini Neon (`acp-antigravity`, `gemini-4-neon`) on bb's own Antigravity agent, using the usage it already reads.
+Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-6`), Astra (`codex`, `gpt-6.3-astra`) on bb's Codex agent, and Gemini Neon (`acp-antigravity`, `gemini-4-neon`) on bb's own Antigravity agent, using the usage it already reads.
 
 It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). On an older bb the setting does nothing, and `bb usage-pace autopilot` says so. bb allows one chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
