@@ -196,7 +196,7 @@ The setting is written `0.7=max,0.9=xhigh,1.0=high,1.2=medium,low`: each number 
 
 Autopilot never waits on a slow read. When usage has not loaded yet, it waits at most 1.5 seconds, then treats usage as unknown. Turn it off with the *Choose each new thread's model and effort* setting (`autopilot`). It takes effect at once; turning it on again registers the chooser if it was not registered at load.
 
-To see what a new thread would get now, run `bb usage-pace autopilot` (add `--host <id>` for another machine, `--json` for scripts). It prints the choice and the reason, for example:
+To see what a new thread would get now, run `bb usage-pace autopilot` (add `--host <id-or-name>` for another machine, as `bb machine list` names it, and `--json` for scripts). It prints the choice and the reason, for example:
 
 ```
 New threads get acp-antigravity · gemini-4-neon at effort xhigh.
