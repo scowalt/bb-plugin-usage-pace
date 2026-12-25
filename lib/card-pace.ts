@@ -161,14 +161,19 @@ export function withSavedResets(providers: readonly CardProvider[], body: unknow
     const account = (accounts as UsageAccount[]).find(candidate =>
       candidate.id === provider.providerId
       && candidate.accountEmail != null && candidate.accountEmail === provider.accountEmail
-      && candidate.windows.some(window => window.savedResetExpiresAt != null));
+      && candidate.windows.some(window => window.savedResetExpiresAt != null || window.announcedResetAt != null));
     if (account === undefined) return provider;
     return {
       ...provider,
-      windows: provider.windows.map(window => ({
-        ...window,
-        savedResetExpiresAt: account.windows.find(candidate => candidate.label === window.label)?.savedResetExpiresAt ?? null,
-      })),
+      windows: provider.windows.map(window => {
+        const match = account.windows.find(candidate => candidate.label === window.label);
+        const sameWeek = Math.abs(Date.parse(match?.resetsAt ?? "") - Date.parse(window.resetsAt ?? "")) < 60_000;
+        return {
+          ...window,
+          savedResetExpiresAt: match?.savedResetExpiresAt ?? null,
+          ...(sameWeek && match?.announcedResetAt ? { announcedResetAt: match.announcedResetAt } : {}),
+        };
+      }),
     };
   });
 }

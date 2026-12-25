@@ -40,7 +40,7 @@ export function usagePools(accounts: UsageAccount[], fetchedAt: string, now = Da
       else if (exhausted.length === 0) available++;
       else {
         exhaustedCount++;
-        const times = exhausted.map(window => Date.parse(window.resetsAt ?? ""));
+        const times = exhausted.map(window => Date.parse(window.announcedResetAt ?? window.resetsAt ?? ""));
         resets.push(times.every(Number.isFinite) ? Math.max(...times) : null);
       }
       for (const window of account.windows) {

@@ -220,7 +220,8 @@ function poolStanding(usageId: string, usage: UsageReading, hostId: string | nul
   });
   const fiveHours = weekly.map(({ account }) => fiveHourOf(account, shared));
   const savedResets = weekly.map(({ window }) => Date.parse(window.savedResetExpiresAt ?? ""));
-  const weeklyLimit = savedResets.every(Number.isFinite) ? 100 : WEEKLY_LIMIT_PERCENT;
+  const announced = usageId === CODEX_USAGE_ID && weekly.every(({ window }) => Date.parse(window.announcedResetAt ?? "") > now);
+  const weeklyLimit = announced || savedResets.every(Number.isFinite) ? 100 : WEEKLY_LIMIT_PERCENT;
   const savedResetBy = Math.min(...savedResets.filter((at, index) => at < Date.parse(weekly[index]!.window.resetsAt ?? "")));
   const blocked =
     used >= weeklyLimit ? `weekly ${percent(used)} used`
@@ -312,8 +313,8 @@ export function chooseExecution(input: AutopilotInput): AutopilotChoice | null {
   const model = winner.model;
 
   const named = request.origin === "app" ? null : namedEffort(request.requested.reasoningLevel);
-  const counted = all.filter(candidate => candidate.skipped === null).flatMap(candidate => candidate.standing.subPaces);
-  const overall = weightedMean(counted.length > 0 ? counted : all.flatMap(candidate => candidate.standing.subPaces));
+  const eligible = all.filter(candidate => candidate.skipped === null);
+  const overall = weightedMean((eligible.length > 0 ? eligible : all).flatMap(candidate => candidate.standing.subPaces));
   const wanted = named ?? effortForPace(settings.bands, overall);
   const level = clampEffort(model, wanted);
   const clamp = level === wanted ? "" : ` (${wanted} is not offered)`;

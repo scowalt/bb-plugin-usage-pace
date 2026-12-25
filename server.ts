@@ -9,7 +9,9 @@ import { registerGrokProvider } from "./lib/grok-provider";
 import { createGrokUsageSource } from "./lib/grok-usage-source";
 import { createSubscriptionUsageSource } from "./lib/subscription-usage-source";
 import { combineUsageSources, usageSourceContract, type UsageSource } from "./lib/usage-source-contract";
-import { describePace, paceForWindows } from "./lib/pace";
+import { describePace, formatMoment, paceForWindows } from "./lib/pace";
+import { withCodexReset } from "./lib/codex-announcements";
+import { createCodexMonitor } from "./lib/codex-monitor";
 import { createTokenTotals } from "./lib/token-totals";
 import { bankedResetsSchema, bankedResetsUnavailable, resetProviderSchema, type BankedResets, type ResetProviderId } from "./lib/banked-resets-contract";
 import { bankedResetsHostContract } from "./lib/banked-resets-host-contract";
@@ -78,7 +80,14 @@ export default async function plugin(bb: BbPluginApi) {
       return bankedResetsUnavailable("Could not read banked resets from this host. Reconnect it, then refresh.");
     }
   }
+  const codexMonitor = createCodexMonitor(bb);
   const settings = bb.settings.define({
+    codexResetMonitor: {
+      type: "boolean",
+      label: "Pace Codex to announced global resets",
+      description: "Check NextReset.org every ten minutes for verified scheduled resets. No account or usage data is sent. Return to normal pacing if the feed is stale, the week changes or the deadline passes.",
+      default: false,
+    },
     cacheMinutes: {
       type: "number",
       label: "Cache usage for (minutes)",
@@ -149,6 +158,7 @@ export default async function plugin(bb: BbPluginApi) {
     hiddenProviders = parseProviderList(String(values.hiddenCardProviders ?? ""));
     aliases = parsePairs(String(values.accountAliases ?? ""));
     weights = parsePairs(String(values.poolWeights ?? ""));
+    void codexMonitor.enable(values.codexResetMonitor === true);
     autopilotEnabled = values.autopilot !== false;
     const bands = parseEffortBands(String(values.autopilotEffortBands ?? ""));
     autopilotBands = bands.bands;
@@ -198,7 +208,10 @@ export default async function plugin(bb: BbPluginApi) {
     return { snapshot: { accounts, providers: accounts, fetchedAt: new Date().toISOString(), error }, hostsError };
   }
   function configuredSnapshot(snapshot: UsageSnapshot): UsageSnapshot {
-    const accounts = (snapshot.accounts ?? snapshot.providers).map(account => withAccountSettings({ ...account, stale: usageIsStale(account, Date.now()) }, aliases, weights));
+    const now = Date.now();
+    const { notice } = codexMonitor.status(now);
+    const accounts = (snapshot.accounts ?? snapshot.providers).map(account =>
+      withCodexReset(withAccountSettings({ ...account, stale: usageIsStale(account, now) }, aliases, weights), notice));
     return { ...snapshot, accounts, providers: accounts, pools: usagePools(accounts, snapshot.fetchedAt) };
   }
 
@@ -417,7 +430,8 @@ export default async function plugin(bb: BbPluginApi) {
           ...(stale ? [`  stale: usage unknown · ${lastReadDescription(provider)}. ${staleUsageReason(provider)}`] : []),
         );
         for (const { window, pace } of shown) {
-          lines.push(`  ${window.label.padEnd(18)} ${stale ? "unknown" : `${String(Math.round(window.usedPercent)).padStart(3)}%`}  ${formatReset(window.resetsAt)}`);
+          const reset = window.announcedResetAt ? `reset expected by ${formatMoment(Date.parse(window.announcedResetAt), Date.now(), "UTC", true)} UTC` : formatReset(window.resetsAt);
+          lines.push(`  ${window.label.padEnd(18)} ${stale ? "unknown" : `${String(Math.round(window.usedPercent)).padStart(3)}%`}  ${reset}`);
           const paceText = describePace(pace);
           if (paceText) lines.push(`  ${"".padEnd(18)} ${paceText}`);
         }
@@ -431,6 +445,7 @@ export default async function plugin(bb: BbPluginApi) {
     "Usage:",
     "  bb usage-pace [--all] [--force] [--json]",
     `  ${AUTOPILOT_USAGE}`,
+    "  bb usage-pace announcements [--json]",
     "",
     "  --resets read-only Codex banked resets (primary host; --json for details)",
     "  --tokens total tokens across BB for today and this month (JSON)",
@@ -451,12 +466,24 @@ export default async function plugin(bb: BbPluginApi) {
         usage: "bb usage-pace [show] [--all] [--force] [--json]",
       },
       {
+        name: "announcements",
+        summary: "Check the Codex global reset monitor and its source",
+        usage: "bb usage-pace announcements [--json]",
+      },
+      {
         name: "autopilot",
         summary: "Print the model and effort a new thread would get now, why, and the effort running threads get",
         usage: AUTOPILOT_USAGE,
       },
     ],
     async run(argv) {
+      if (argv[0] === "announcements") {
+        if (argv.slice(1).some(arg => arg !== "--json")) return { exitCode: 1, stderr: "Usage: bb usage-pace announcements [--json]" };
+        const status = codexMonitor.status(Date.now());
+        const { notice } = status;
+        const text = [`Codex reset monitor: ${status.state}`, notice && `Expected by ${notice.expectedAt} · ${notice.sourceUrl}`, status.dataAsOf && `NextReset data as of ${status.dataAsOf}`, status.failure].filter(Boolean).join("\n");
+        return { exitCode: 0, stdout: argv.includes("--json") ? JSON.stringify(status) : text };
+      }
       if (argv[0] === "autopilot") return autopilotCli(argv.slice(1));
       if (argv.includes("--resets")) {
         const hostId = (await bb.sdk.system.config()).primaryHostId;

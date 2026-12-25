@@ -13,9 +13,10 @@ export interface PaceInput {
   resetsAt: string | null;
   kind?: "five-hour" | "daily" | "weekly" | "custom";
   savedResetExpiresAt?: string | null;
+  announcedResetAt?: string;
 }
 
-export type PaceTarget = "reset" | "saved-reset";
+export type PaceTarget = "reset" | "saved-reset" | "announced-reset";
 
 export interface Pace {
   target: PaceTarget;
@@ -156,10 +157,10 @@ export function paceFor(
   const windowResetMs = new Date(window.resetsAt).getTime();
   if (!Number.isFinite(windowResetMs)) return null;
   const savedResetMs = Date.parse(window.savedResetExpiresAt ?? "");
-  const target: PaceTarget =
-    savedResetMs > now && savedResetMs < windowResetMs && savedResetMs > windowResetMs - fullWindowMs
-      ? "saved-reset" : "reset";
-  const resetsAtMs = target === "saved-reset" ? savedResetMs : windowResetMs;
+  const announcedMs = Date.parse(window.announcedResetAt ?? "");
+  const earlier = (at: number) => at > now && at < windowResetMs && at > windowResetMs - fullWindowMs;
+  const target: PaceTarget = earlier(announcedMs) ? "announced-reset" : earlier(savedResetMs) ? "saved-reset" : "reset";
+  const resetsAtMs = target === "announced-reset" ? announcedMs : target === "saved-reset" ? savedResetMs : windowResetMs;
   const windowMs = fullWindowMs - (windowResetMs - resetsAtMs);
 
   const used = Math.max(0, window.usedPercent);
@@ -220,6 +221,7 @@ const percent = (value: number) =>
   `${value >= 10 ? Math.round(value) : Number(value.toFixed(1))}%`;
 
 export function formatBudget(pace: Pace): string {
+  if (pace.target === "announced-reset" && pace.remainingMs >= MIN_RATE_MS) return `budget ${percent(pace.budgetPerHour)}/h`;
   if (pace.remainingMs >= DAY_MS) return `budget ${percent(pace.budgetPerHour * 24)}/day`;
   if (pace.remainingMs >= MIN_RATE_MS) return `budget ${percent(pace.budgetPerHour)}/h`;
   return `${percent(pace.leftPercent)} left for ${formatDuration(pace.remainingMs)}`;

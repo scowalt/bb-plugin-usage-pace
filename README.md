@@ -162,6 +162,16 @@ Usage Pace still registers its own provider, `usage-pace-antigravity` ("Google A
 
 Turn it off with the *Keep the Google Antigravity (usage) agent for threads already on it* setting (`antigravityUsage`), then reload the plugin.
 
+## Announced Codex resets
+
+`bb plugin config usage-pace set codexResetMonitor true` opts in to a server-side check of [NextReset](https://nextreset.org/developers/) every ten minutes. The request sends no account or usage data. Run `bb usage-pace announcements --json` for the source post, expected time, last check and feed freshness. Set the setting to `false` to stop polling and restore regular pacing.
+
+Only scheduled automatic global resets with a verified primary @thsottiaux post, an explicit time and no plan restriction qualify. A deadline is an estimate, not a promise. The plugin ignores banked grants and approximate times. It keeps the last verified notice across temporary errors until the feed is two hours old. A retraction, completion, new weekly window or elapsed deadline ends the adjustment.
+
+The provider's `resetsAt` stays intact. On an affected shared Codex week, `announcedResetAt` sets the endpoint for the sidebar, usage card, CLI and Autopilot. The pace target is `announced-reset`. Autopilot allows up to 100% weekly usage instead of 90% only while all eligible Codex weeks have that target. Short-term limits still apply. In the first 5% of the shortened window, less than 5% used is too early to set effort. When no eligible subscription has a reliable pace, new threads start at High and running threads retain their effort.
+
+For optional personal notifications, run `bun scripts/notify-codex-reset.mjs` every ten minutes with `bb` and the configured `alert` router client on PATH. It raises a silent P2 for a new deadline, replaces it on a change, and clears it when the notice ends. It stores only the alert key in `$STATE_DIRECTORY` or `~/.local/state/usage-pace-alerts`. Stale or unavailable monitoring exits nonzero. The plugin itself needs no alert credentials.
+
 ## Model autopilot
 
 Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand, and then keep that thread's effort in step with its subscription's pace. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-6`) and Astra (`pi`, `openai-codex/gpt-6.3-astra`), using the usage it already reads. It never picks a Google Antigravity model. You can still pick one by hand.

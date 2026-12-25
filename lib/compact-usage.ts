@@ -76,7 +76,7 @@ function statusFor(windows: UsageWindow[], paces: (Pace | null)[], error: string
 function resetCountdownFor(windows: UsageWindow[], now: number): CompactUsageRow["countdown"] {
   const exhausted = windows.filter(window => window.usedPercent >= 100);
   if (exhausted.length === 0) return null;
-  const resets = exhausted.map(window => Date.parse(window.resetsAt ?? ""));
+  const resets = exhausted.map(window => Date.parse(window.announcedResetAt ?? window.resetsAt ?? ""));
   if (resets.some(at => !Number.isFinite(at))) {
     return { label: "reset unknown", detail: `${exhausted.map(window => window.label).join(", ")}: quota exhausted; at least one reset time is unavailable.` };
   }
@@ -117,12 +117,12 @@ export function compactUsageRows(state: UsageState, now = Date.now()): CompactUs
     const error = state.error ?? (provider.stale || provider.observedAt === null || provider.status !== "ok" ? staleUsageReason(provider, now) : null);
     const unreliable = error !== null || usageIsStale(provider, now);
     const allWindows = provider.windows.map((window, index): CompactWindow => {
-      const reset = formatReset(window.resetsAt, now);
+      const reset = formatReset(window.announcedResetAt ?? window.resetsAt, now);
       const pace = unreliable ? null : paces[index]!;
       const expired = window.resetsAt !== null && Date.parse(window.resetsAt) <= now;
       const detail = [
         unreliable ? `${window.label}: usage unknown` : `${window.label}: ${Math.round(window.usedPercent)}% used`,
-        reset ? (expired ? "reset passed" : `resets in ${reset}`) : "reset unavailable",
+        reset ? (expired ? "reset passed" : `${window.announcedResetAt ? "reset expected within" : "resets in"} ${reset}`) : "reset unavailable",
         expired ? "" : describePace(pace, now) || "pace unavailable",
       ].filter(Boolean).join(" · ");
       return { window, label: shortLabel(window), detail, pace, usageKnown: !unreliable,
