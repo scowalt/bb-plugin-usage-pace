@@ -84,26 +84,26 @@ describe("which subscription a new thread gets", () => {
 
   it("goes to Opus on a tie within 0.02", () => {
     const choice = decide(reading(claudeAt(1.0), [codexAccount(49.5)]));
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reason).toContain("(a tie)");
-    expect(decide(reading(claudeAt(1.0), [codexAccount(45)]))?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(decide(reading(claudeAt(1.0), [codexAccount(45)]))?.model).toBe(CODEX_ASTRA.model);
   });
 
   it("goes to Opus when either usage is unknown", () => {
     const cold = decide(null);
-    expect(cold).toMatchObject({ providerId: OPUS.providerId, reasoningLevel: "high" });
+    expect(cold).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model, reasoningLevel: "high" });
     expect(cold?.reason).toContain("overall pace unknown");
     const noCodex = decide(reading(claudeAt(1.0)));
-    expect(noCodex?.providerId).toBe(OPUS.providerId);
+    expect(noCodex?.model).toBe(OPUS.model);
     expect(noCodex?.reason).toContain("Codex skipped (its usage is unknown)");
     const staleClaude = decide(reading(claudeAt(1.0, { stale: true }), [codexAccount(0)]));
-    expect(staleClaude?.providerId).toBe(OPUS.providerId);
+    expect(staleClaude?.model).toBe(OPUS.model);
     expect(staleClaude?.reason).toContain("Claude usage unknown");
   });
 
   it("treats a Codex reading past its reset as unknown", () => {
     const expired = codexAccount(0, { windows: [weekly(0, -1)] });
-    expect(decide(reading(claudeAt(1.0), [expired]))?.providerId).toBe(OPUS.providerId);
+    expect(decide(reading(claudeAt(1.0), [expired]))?.model).toBe(OPUS.model);
   });
 
   it("uses only readings available on the thread's machine (local or shared)", () => {
@@ -111,7 +111,7 @@ describe("which subscription a new thread gets", () => {
     const there = codexAccount(80, { accountKey: "openai:chatgpt:there", hosts: [{ id: "there", name: "There" }], observedAt: NOW });
     const localClaude = claudeAccount("local", [fiveHour(10), weekly(50)], { hosts: [{ id: "here", name: "Here" }] });
     const choice = decide(reading([localClaude], [there, here]), { hostId: "here" });
-    expect(choice?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(choice?.model).toBe(CODEX_ASTRA.model);
     expect(choice?.reason).toContain("weekly pace 0.20× vs Claude 1.00×");
   });
 
@@ -120,7 +120,7 @@ describe("which subscription a new thread gets", () => {
     const remoteClaude = claudeAccount("remote", [fiveHour(10), weekly(90)], { hosts: [{ id: "mac", name: "mac" }] });
     const localCodex = codexAccount(55, { hosts: [{ id: "beegent", name: "beegent" }] });
     const choice = decide(reading([localClaude, remoteClaude], [localCodex]), { hostId: "beegent" });
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reason).toContain("weekly pace 0.80× vs Codex 1.10×");
   });
 
@@ -132,7 +132,7 @@ describe("which subscription a new thread gets", () => {
     });
     const localCodex = codexAccount(50, { hosts: [{ id: "beelink", name: "beelink" }] });
     const choice = decide(reading([localClaude, sharedClaude], [localCodex]), { hostId: "beelink" });
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reason).toContain("weekly pace 0.80× vs Codex 1.00×");
   });
 
@@ -154,7 +154,7 @@ describe("which subscription a new thread gets", () => {
     const localClaude = claudeAccount("local", [fiveHour(10), weekly(50)], { hosts: [{ id: "beegent", name: "beegent" }] });
     const remoteCodex = codexAccount(0, { hosts: [{ id: "mac", name: "mac" }] });
     const choice = decide(reading([localClaude], [remoteCodex]), { hostId: "beegent" });
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reason).toContain("Codex skipped (its usage is unknown)");
   });
 
@@ -162,7 +162,7 @@ describe("which subscription a new thread gets", () => {
     const big = claudeAccount("big", [weekly(25)], { weight: 10 });
     const small = claudeAccount("small", [weekly(100)], { weight: 1 });
     const choice = decide(reading([big, small], [codexAccount(40)]));
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reason).toContain("weekly pace 0.64× vs Codex 0.80×");
   });
 });
@@ -172,10 +172,10 @@ describe("Google Antigravity", () => {
     const machine = new Map([[CODEX_ASTRA.providerId, runnable], ["acp-antigravity", runnable]]);
     const idle = [idleAntigravityAccount()];
     const busy = decide(reading(claudeAt(1.5), [codexAccount(70)], idle), { machine });
-    expect(busy).toMatchObject({ providerId: CODEX_ASTRA.providerId, reasoningLevel: "low" });
+    expect(busy).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "low" });
     expect(busy?.reason).toBe("Astra: weekly pace 1.40× vs Claude 1.50×; effort low at overall pace 1.45×");
     const spent = decide(reading([claudeAccount("a", [weekly(95)])], [codexAccount(95)], idle), { machine });
-    expect(spent).toMatchObject({ providerId: OPUS.providerId, reasoningLevel: "low" });
+    expect(spent).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model, reasoningLevel: "low" });
     expect(spent?.reason).toBe("Opus: all skipped (Claude: weekly 95% used; Codex: weekly 95% used); effort low at overall pace 1.90×");
   });
 });
@@ -184,9 +184,9 @@ describe("skipping a subscription", () => {
   it("skips Claude at 90% weekly, and not at 89%", () => {
     const busy = [codexAccount(60)];
     expect(decide(reading([claudeAccount("a", [weekly(90)])], busy))?.reason).toContain("Claude skipped (weekly 90% used)");
-    expect(decide(reading([claudeAccount("a", [weekly(90)])], busy))?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(decide(reading([claudeAccount("a", [weekly(90)])], busy))?.model).toBe(CODEX_ASTRA.model);
     const below = decide(reading([claudeAccount("a", [weekly(89, 1)])], busy));
-    expect(below?.providerId).toBe(OPUS.providerId);
+    expect(below?.model).toBe(OPUS.model);
     expect(below?.reason).not.toContain("Claude skipped");
   });
 
@@ -194,7 +194,7 @@ describe("skipping a subscription", () => {
     const busy = [codexAccount(60)];
     const saved = (used: number) => claudeAccount("a", [{ ...weekly(used, 30), savedResetExpiresAt: at(10) }]);
     const at95 = decide(reading([saved(95)], busy));
-    expect(at95?.providerId).toBe(OPUS.providerId);
+    expect(at95?.model).toBe(OPUS.model);
     expect(at95?.reason).toMatch(/; Claude paced to use a saved reset by (\w{3} )?\d\d:\d\d$/u);
     expect(decide(reading([saved(100)], busy))?.reason).toContain("Claude skipped (weekly 100% used)");
   });
@@ -208,30 +208,30 @@ describe("skipping a subscription", () => {
     const busy = [codexAccount(60)];
     const both = [claudeAccount("a", [fiveHour(85), weekly(50)]), claudeAccount("b", [fiveHour(99), weekly(50)])];
     const choice = decide(reading(both, busy));
-    expect(choice?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(choice?.model).toBe(CODEX_ASTRA.model);
     expect(choice?.reason).toContain("5h window at 85% or more on every account");
     const one = [claudeAccount("a", [fiveHour(85), weekly(50)]), claudeAccount("b", [fiveHour(84), weekly(50)])];
-    expect(decide(reading(one, busy))?.providerId).toBe(OPUS.providerId);
+    expect(decide(reading(one, busy))?.model).toBe(OPUS.model);
     const noFiveHour = [claudeAccount("a", [fiveHour(99), weekly(50)]), claudeAccount("b", [weekly(50)])];
-    expect(decide(reading(noFiveHour, busy))?.providerId).toBe(OPUS.providerId);
+    expect(decide(reading(noFiveHour, busy))?.model).toBe(OPUS.model);
   });
 
   it("skips Claude when every account is out of weekly quota", () => {
     const spent = [claudeAccount("a", [weekly(100)]), claudeAccount("b", [weekly(100)])];
-    expect(decide(reading(spent, [codexAccount(60)]))?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(decide(reading(spent, [codexAccount(60)]))?.model).toBe(CODEX_ASTRA.model);
   });
 
   it("skips Codex at 85% on its 5h window, not at 84%", () => {
     const withFiveHour = (used: number) => [codexAccount(10, { windows: [fiveHour(used), weekly(10)] })];
     const skipped = decide(reading(claudeAt(1.0), withFiveHour(85)));
-    expect(skipped?.providerId).toBe(OPUS.providerId);
+    expect(skipped?.model).toBe(OPUS.model);
     expect(skipped?.reason).toContain("Codex skipped (5h window at 85% or more on every account)");
-    expect(decide(reading(claudeAt(1.0), withFiveHour(84)))?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(decide(reading(claudeAt(1.0), withFiveHour(84)))?.model).toBe(CODEX_ASTRA.model);
   });
 
   it("goes to Opus when both are skipped", () => {
     const choice = decide(reading([claudeAccount("a", [weekly(95)])], [codexAccount(95)]));
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reason).toContain("all skipped (Claude: weekly 95% used; Codex: weekly 95% used)");
   });
 });
@@ -240,7 +240,7 @@ describe("early in a window", () => {
   it("uses used ÷ elapsed with elapsed floored at 5% when the ratio is null", () => {
     const early = codexAccount(2, { windows: [weekly(2, 167.9)] });
     const choice = decide(reading(claudeAt(1.0), [early]));
-    expect(choice?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(choice?.model).toBe(CODEX_ASTRA.model);
     expect(choice?.reason).toContain("weekly pace 0.40× vs Claude 1.00×");
   });
 
@@ -252,7 +252,7 @@ describe("early in a window", () => {
   it("applies the same floor to an early Claude window", () => {
     const claude = [claudeAccount("a", [weekly(2, 167.9)])];
     const choice = decide(reading(claude, [codexAccount(30)]));
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reason).toContain("weekly pace 0.40× vs Codex 0.60×");
   });
 
@@ -284,7 +284,7 @@ describe("effort", () => {
     [1.7, "low"],
   ])("gives Opus %s× overall pace effort %s", (overall, level) => {
     const choice = atOverallPace(overall);
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reasoningLevel).toBe(level);
   });
 
@@ -304,7 +304,7 @@ describe("effort", () => {
 
   it("weighs the two paces by plan for effort and falls back to Claude alone", () => {
     const both = decide(reading(claudeAt(0.8), [codexAccount(60, codexPlus)]));
-    expect(both?.providerId).toBe(OPUS.providerId);
+    expect(both?.model).toBe(OPUS.model);
     expect(both?.reasoningLevel).toBe("xhigh");
     expect(both?.reason).toContain("overall pace 0.84×");
     const alone = decide(reading(claudeAt(0.8)));
@@ -319,7 +319,7 @@ describe("effort", () => {
       claudeAccount("c", [fiveHour(10), weekly(30)]),
     ];
     const choice = decide(reading(claudeSubs, [codexAccount(70, codexPlus)]));
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reasoningLevel).toBe("max");
     expect(choice?.reason).toContain("overall pace 0.63×");
   });
@@ -332,7 +332,7 @@ describe("effort", () => {
     ];
     const earlyCodex = codexAccount(25, { ...codexPlus, windows: [weekly(25, 160)] });
     const choice = decide(reading(claudeSubs, [earlyCodex]));
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reasoningLevel).toBe("high");
     expect(choice?.reason).toContain("Codex 5.25×");
     expect(choice?.reason).toContain("overall pace 0.98×");
@@ -341,21 +341,21 @@ describe("effort", () => {
   });
 
   it("leaves a skipped subscription out of the overall pace", () => {
-    const withoutCodex = decide(reading(claudeAt(0.8), [codexAccount(60)]), { machine: machineWith({ runnable: false, reason: "Codex is not available on this machine", settled: true }) });
-    expect(withoutCodex?.providerId).toBe(OPUS.providerId);
+    const withoutCodex = decide(reading(claudeAt(0.8), [codexAccount(60)]), { machine: machineWith({ runnable: false, reason: "Pi is not available on this machine", settled: true }) });
+    expect(withoutCodex?.model).toBe(OPUS.model);
     expect(withoutCodex?.reasoningLevel).toBe("xhigh");
     expect(withoutCodex?.reason).toContain("overall pace 0.80×");
     const gated = decide(reading(claudeAt(0.8), [codexAccount(60, { windows: [fiveHour(90), weekly(60)] })]));
     expect(gated?.reasoningLevel).toBe("xhigh");
     const claudeGated = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [codexAccount(30)]));
-    expect(claudeGated?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(claudeGated?.model).toBe(CODEX_ASTRA.model);
     expect(claudeGated?.reasoningLevel).toBe("max");
     expect(claudeGated?.reason).toContain("overall pace 0.60×");
   });
 
   it("uses both known paces when both subscriptions are skipped", () => {
     const choice = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [codexAccount(60)]), { machine: machineWith({ runnable: false, reason: "no Codex", settled: true }) });
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reasoningLevel).toBe("low");
   });
 
@@ -383,18 +383,18 @@ describe("effort", () => {
   });
 });
 
-describe("Codex Astra", () => {
+describe("Astra on Pi", () => {
   it("gets the thread when its weekly pace is the lower one", () => {
     const choice = decide(reading(claudeAt(1.0), [codexAccount(20)]));
-    expect(choice).toMatchObject({ providerId: "codex", model: "gpt-6.3-astra" });
+    expect(choice).toMatchObject({ providerId: "pi", model: "openai-codex/gpt-6.3-astra" });
     expect(choice?.reason).toMatch(/^Astra: weekly pace 0\.40× vs Claude 1\.00×;/u);
   });
 
-  it("is skipped where Codex cannot start, and Opus gets the thread", () => {
-    const blocked = { runnable: false, reason: "Codex is not available on this machine", settled: true } as const;
+  it("is skipped where Pi cannot start, and Opus gets the thread", () => {
+    const blocked = { runnable: false, reason: "Pi is not available on this machine", settled: true } as const;
     const choice = decide(reading(claudeAt(1.0), [codexAccount(10)]), { machine: machineWith(blocked) });
-    expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("Codex skipped (Codex is not available on this machine)");
+    expect(choice?.model).toBe(OPUS.model);
+    expect(choice?.reason).toContain("Codex skipped (Pi is not available on this machine)");
   });
 
   it("is skipped on a machine with no Codex subscription of its own, such as one signed in with an API key", () => {
@@ -402,30 +402,30 @@ describe("Codex Astra", () => {
     const apiKey = codexAccount(0, { hosts: [{ id: "minith", name: "minith" }], status: "error", windows: [], accountKey: null, observedAt: null, stale: true });
     const sharedClaude = (host: string) => claudeAt(1.0, { hosts: [{ id: host, name: host }] });
     const onMinith = decide(reading(sharedClaude("minith"), [subscription, apiKey]), { hostId: "minith" });
-    expect(onMinith?.providerId).toBe(OPUS.providerId);
+    expect(onMinith?.model).toBe(OPUS.model);
     expect(onMinith?.reason).toContain("Codex skipped (its usage is unknown)");
-    expect(decide(reading(sharedClaude("beegent"), [subscription, apiKey]), { hostId: "beegent" })?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(decide(reading(sharedClaude("beegent"), [subscription, apiKey]), { hostId: "beegent" })?.model).toBe(CODEX_ASTRA.model);
   });
 
   it("is skipped at 90% weekly, not at 89%", () => {
     const early = (used: number) => codexAccount(used, { windows: [weekly(used, 6)] });
     expect(decide(reading(claudeAt(1.7), [early(90)]))?.reason).toContain("Codex skipped (weekly 90% used)");
-    expect(decide(reading(claudeAt(1.7), [early(89)]))?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(decide(reading(claudeAt(1.7), [early(89)]))?.model).toBe(CODEX_ASTRA.model);
   });
 
   it("offers max effort, and counts its pace by plan weight for effort", () => {
     const choice = decide(reading(claudeAt(0.6), [codexAccount(20)]));
-    expect(choice).toMatchObject({ providerId: CODEX_ASTRA.providerId, reasoningLevel: "max" });
+    expect(choice).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "max" });
     expect(choice?.reason).toContain("effort max at overall pace 0.50×");
     const busier = decide(reading(claudeAt(1.4), [codexAccount(45)]));
-    expect(busier).toMatchObject({ providerId: CODEX_ASTRA.providerId, reasoningLevel: "medium" });
+    expect(busier).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "medium" });
     expect(busier?.reason).toContain("overall pace 1.15×");
   });
 
   it("never starts a thread at ultra or persistent, which bb cannot delegate for", () => {
     for (const level of ["ultra", "persistent"]) {
       const choice = decide(reading(claudeAt(1.0), [codexAccount(20)]), { request: { origin: "cli", requested: { providerId: null, model: null, reasoningLevel: level }, sources: { providerId: null, model: null, reasoningLevel: "explicit" } } });
-      expect(choice?.providerId).toBe(CODEX_ASTRA.providerId);
+      expect(choice?.model).toBe(CODEX_ASTRA.model);
       expect(choice?.reasoningLevel).toBe("xhigh");
       expect(choice?.reason).toContain("effort xhigh at overall pace 0.70×");
     }
@@ -442,6 +442,7 @@ describe("effort on a running thread", () => {
   it.each([
     ["Claude", claudeThread, "max"],
     ["Codex", codexThread, "low"],
+    ["Astra on Pi", { providerId: "pi", model: "openai-codex/gpt-6.3-astra" }, "low"],
   ])("follows %s's own pace, not the overall one", (_name, thread, level) => {
     expect(turn(apart, thread)?.reasoningLevel).toBe(level);
   });
@@ -463,7 +464,7 @@ describe("effort on a running thread", () => {
   });
 
   it.each([
-    ["pi on another vendor's model", { providerId: "pi", model: "openai-codex/gpt-6.3-astra" }],
+    ["pi on another vendor's model", { providerId: "pi", model: "kourier/deepseek-v4.1-flash" }],
     ["Claude Code", { providerId: "claude-code", model: "claude-opus-5-6" }],
     ["Antigravity, though its account is idle", { providerId: "acp-antigravity", model: "gemini-4-neon" }],
     ["another agent", { providerId: "acp-grok", model: "grok-5" }],
@@ -575,10 +576,10 @@ describe("which requests autopilot covers", () => {
   it("covers a spawn that names only an effort, and keeps that effort", () => {
     const named = (reasoningLevel: string, origin = "cli") => ({ origin, requested: { providerId: null, model: null, reasoningLevel }, sources: { providerId: null, model: null, reasoningLevel: "explicit" } });
     const opus = decide(reading(claudeAt(0.4), [codexAccount(40)]), { request: named("low") });
-    expect(opus).toMatchObject({ providerId: OPUS.providerId, reasoningLevel: "low" });
+    expect(opus).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model, reasoningLevel: "low" });
     expect(opus?.reason).toContain("effort low as requested");
     const codex = decide(reading(claudeAt(1.0), [codexAccount(10)]), { request: named("max") });
-    expect(codex).toMatchObject({ providerId: CODEX_ASTRA.providerId, reasoningLevel: "max" });
+    expect(codex).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "max" });
     expect(codex?.reason).toContain("effort max as requested");
     expect(decide(reading(claudeAt(1.0)), { request: named("bogus") })?.reasoningLevel).toBe("medium");
     expect(decide(reading(claudeAt(1.0)), { request: named("low", "app") })?.reasoningLevel).toBe("medium");
@@ -598,13 +599,13 @@ describe("runnability", () => {
   });
 
   it.each([
-    ["providers unreadable", null, listed, "could not check Codex on Mac", false],
-    ["provider missing", new Map(), listed, "Codex is not available on Mac", true],
-    ["provider disabled", new Map([[CODEX_ASTRA.providerId, false]]), listed, "Codex is not available on Mac", true],
-    ["catalog unreadable", available, null, "could not list Codex's models on Mac", false],
-    ["model load error", available, { modelLoadError: { code: "missing_executable" }, models: [] }, "Codex cannot start on Mac (missing_executable)", false],
-    ["model load error with detail", available, { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] }, "Codex cannot start on Mac (failed: Host is not connected)", false],
-    ["model not listed", available, { modelLoadError: null, models: [{ model: "gpt-6-astra" }] }, "Codex does not list gpt-6.3-astra on Mac", true],
+    ["providers unreadable", null, listed, "could not check Pi on Mac", false],
+    ["provider missing", new Map(), listed, "Pi is not available on Mac", true],
+    ["provider disabled", new Map([[CODEX_ASTRA.providerId, false]]), listed, "Pi is not available on Mac", true],
+    ["catalog unreadable", available, null, "could not list Pi's models on Mac", false],
+    ["model load error", available, { modelLoadError: { code: "missing_executable" }, models: [] }, "Pi cannot start on Mac (missing_executable)", false],
+    ["model load error with detail", available, { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] }, "Pi cannot start on Mac (failed: Host is not connected)", false],
+    ["model not listed", available, { modelLoadError: null, models: [{ model: "gpt-6-astra" }] }, "Pi does not list openai-codex/gpt-6.3-astra on Mac", true],
   ] as const)("is not runnable when %s", (_name, providers, catalog, reason, settled) => {
     expect(runnability(CODEX_ASTRA, providers, catalog, "Mac")).toEqual({ runnable: false, reason, settled });
   });
