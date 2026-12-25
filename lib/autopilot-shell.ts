@@ -1,6 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { CHECKED_MODELS, autopilotApplies, chooseExecution, runnability, type AutopilotRequest, type AutopilotSettings, type MachineCheck, type ModelCatalog, type UsageReading } from "./autopilot";
+import { CHECKED_MODELS, autopilotApplies, chooseExecution, chooseTurnEffort, runnability, runningEfforts, type AutopilotRequest, type AutopilotSettings, type MachineCheck, type ModelCatalog, type RunningEffort, type UsageReading } from "./autopilot";
 import type { NewThreadExecutionChoice } from "./new-thread-seam";
+import type { TurnReasoningLevelChoice, TurnReasoningLevelRequest } from "./turn-effort-seam";
 
 export const COLD_WAIT_MS = 1_500;
 export const RUNNABILITY_FRESH_MS = 5 * 60_000;
@@ -20,6 +21,8 @@ export interface AutopilotDeps {
 
 export interface Autopilot {
   choose(request: Pick<AutopilotRequest, "origin" | "requested" | "sources"> & { hostId: string | null }): Promise<NewThreadExecutionChoice | null>;
+  chooseTurn(turn: TurnReasoningLevelRequest): Promise<TurnReasoningLevelChoice | null>;
+  running(hostId: string | null): Promise<RunningEffort[]>;
   warm(): void;
 }
 
@@ -110,19 +113,30 @@ export function createAutopilot(deps: AutopilotDeps): Autopilot {
     return { hostId, machine: await machineCheck(hostId) };
   }
 
+  async function usageSoon(): Promise<UsageReading | null> {
+    const reading = deps.readUsage().catch((error: unknown) => {
+      bb.log.warn(`autopilot could not read usage: ${messageOf(error)}`);
+      return null;
+    });
+    return (await within(COLD_WAIT_MS, reading)) ?? null;
+  }
+
   return {
+    async chooseTurn(turn) {
+      const settings = deps.settings();
+      if (!settings.enabled || turn.source !== "chooser") return null;
+      return chooseTurnEffort({ ...turn, usage: await usageSoon(), bands: settings.bands, now: now() });
+    },
+    async running(requested) {
+      const [usage, hostId] = await Promise.all([usageSoon(), within(COLD_WAIT_MS, resolveHost(requested))]);
+      return runningEfforts({ usage, hostId: hostId ?? requested, bands: deps.settings().bands, now: now() });
+    },
     async choose(request) {
       const settings = deps.settings();
       if (!autopilotApplies(settings, request)) return null;
-      const [usage, machine] = await Promise.all([
-        within(COLD_WAIT_MS, deps.readUsage().catch((error: unknown) => {
-          bb.log.warn(`autopilot could not read usage: ${messageOf(error)}`);
-          return null;
-        })),
-        within(COLD_WAIT_MS, onMachine(request.hostId)),
-      ]);
+      const [usage, machine] = await Promise.all([usageSoon(), within(COLD_WAIT_MS, onMachine(request.hostId))]);
       return chooseExecution({
-        usage: usage ?? null,
+        usage,
         machine: machine?.machine ?? unchecked(agent => `could not check ${agent} in time`),
         hostId: machine?.hostId ?? request.hostId,
         settings,

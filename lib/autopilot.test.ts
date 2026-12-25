@@ -5,10 +5,12 @@ import {
   OPUS,
   autopilotApplies,
   chooseExecution,
+  chooseTurnEffort,
   clampEffort,
   effortForPace,
   CODEX_ASTRA,
   runnability,
+  runningEfforts,
   parseEffortBands,
   type AutopilotInput,
   type Runnability,
@@ -427,6 +429,79 @@ describe("Codex Astra", () => {
       expect(choice?.reasoningLevel).toBe("xhigh");
       expect(choice?.reason).toContain("effort xhigh at overall pace 0.70×");
     }
+  });
+});
+
+describe("effort on a running thread", () => {
+  const claudeThread = { providerId: "pi", model: "claude-bridge/claude-opus-5-6" };
+  const codexThread = { providerId: "codex", model: "gpt-6.3-astra" };
+  const turn = (usage: UsageReading | null, thread: { providerId: string; model: string }, reasoningLevel = "high", hostId: string | null = null) =>
+    chooseTurnEffort({ usage, bands, hostId, now: NOW, reasoningLevel, ...thread });
+  const apart = reading(claudeAt(0.03), [codexAccount(66.5)], [idleAntigravityAccount()]);
+
+  it.each([
+    ["Claude", claudeThread, "max"],
+    ["Codex", codexThread, "low"],
+  ])("follows %s's own pace, not the overall one", (_name, thread, level) => {
+    expect(turn(apart, thread)?.reasoningLevel).toBe(level);
+  });
+
+  it("says which pace set the effort", () => {
+    expect(turn(apart, codexThread)).toEqual({ reasoningLevel: "low", reason: "Codex weekly pace 1.33×: effort low" });
+  });
+
+  it("covers an older model of the same subscription", () => {
+    expect(turn(apart, { providerId: "pi", model: "claude-bridge/claude-opus-5-5" })?.reasoningLevel).toBe("max");
+    expect(turn(apart, { providerId: "codex", model: "gpt-6-astra" })?.reasoningLevel).toBe("low");
+  });
+
+  it("reads the accounts of the thread's machine", () => {
+    const here = claudeAccount("here", [weekly(1.5)], { hosts: [{ id: "here", name: "Here" }] });
+    const there = claudeAccount("there", [weekly(70)], { hosts: [{ id: "there", name: "There" }] });
+    expect(turn(reading([here, there]), claudeThread, "high", "here")?.reasoningLevel).toBe("max");
+    expect(turn(reading([here, there]), claudeThread, "high", "there")?.reasoningLevel).toBe("low");
+  });
+
+  it.each([
+    ["pi on another vendor's model", { providerId: "pi", model: "openai-codex/gpt-6.3-astra" }],
+    ["Claude Code", { providerId: "claude-code", model: "claude-opus-5-6" }],
+    ["Antigravity, though its account is idle", { providerId: "acp-antigravity", model: "gemini-4-neon" }],
+    ["another agent", { providerId: "acp-grok", model: "grok-5" }],
+  ])("leaves %s alone", (_name, thread) => {
+    expect(turn(apart, thread)).toBeNull();
+  });
+
+  it("answers nothing when the thread is already at that effort", () => {
+    expect(turn(apart, claudeThread, "max")).toBeNull();
+    expect(turn(apart, claudeThread, "xhigh")?.reasoningLevel).toBe("max");
+  });
+
+  it.each([
+    ["no reading", null],
+    ["no account", reading([])],
+    ["a stale reading", reading(claudeAt(0.03, { stale: true }))],
+    ["a reading from before the reset", reading([claudeAccount("a", [weekly(2, -1)])])],
+    ["a window that just reset", reading([claudeAccount("a", [weekly(0, 167.9)])])],
+  ])("keeps the effort with %s", (_name, usage) => {
+    expect(turn(usage, claudeThread)).toBeNull();
+    expect(runningEfforts({ usage, bands, hostId: null, now: NOW })[0]).toEqual({ subscription: "Claude", pace: null, reasoningLevel: null });
+  });
+
+  it("leaves a just-reset account out of its subscription's pace", () => {
+    const usage = reading([claudeAccount("fresh", [weekly(0, 167.9)]), claudeAccount("mid", [weekly(55)])]);
+    expect(turn(usage, claudeThread)).toMatchObject({ reasoningLevel: "medium", reason: "Claude weekly pace 1.10×: effort medium" });
+  });
+
+  it("follows the pace of a subscription too spent for new threads", () => {
+    const spent = reading([claudeAccount("a", [fiveHour(99), weekly(95)])]);
+    expect(turn(spent, claudeThread)?.reasoningLevel).toBe("low");
+  });
+
+  it("lists what each subscription's threads get", () => {
+    expect(runningEfforts({ usage: reading(claudeAt(0.5), [codexAccount(45)]), bands, hostId: null, now: NOW })).toEqual([
+      { subscription: "Claude", pace: 0.5, reasoningLevel: "max" },
+      { subscription: "Codex", pace: 0.9, reasoningLevel: "high" },
+    ]);
   });
 });
 

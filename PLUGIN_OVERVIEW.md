@@ -54,8 +54,10 @@ Provider usage card.
   Saved resets do not alter the pace calculation. Badges require a matching provider-issued account identity; unread inventories have no badge.
 - **Model autopilot.** On a bb with the new-thread chooser, Usage Pace picks
   Opus or Codex Astra for each new thread from the two subscriptions' weekly
-  pace, and sets the effort from the overall pace. `bb usage-pace autopilot`
-  shows what a new thread would get and why.
+  pace, and sets the effort from the overall pace. On a bb that also asks
+  before each turn, a thread whose effort it chose follows its own
+  subscription's pace, until someone names an effort.
+  `bb usage-pace autopilot` shows what new and running threads would get.
 - **`bb usage-pace`** prints each window with its pace in a terminal, and
   `--json` gives agents a `pace` object for each window.
 

@@ -145,3 +145,32 @@ describe("the autopilot shell", () => {
     expect(bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("host offline"));
   });
 });
+
+describe("the autopilot shell on a running thread", () => {
+  const turn = {
+    threadId: "thr_1", projectId: "project", hostId: "mac", providerId: OPUS.providerId, model: OPUS.model,
+    reasoningLevel: "low", source: "chooser",
+  };
+
+  it("answers the effort for a level its chooser picked, without checking the machine's agents", async () => {
+    const { autopilot, bb } = setup();
+    expect(await autopilot.chooseTurn(turn)).toEqual({ reasoningLevel: "medium", reason: "Claude weekly pace 1.00×: effort medium" });
+    expect(bb.sdk.providers.list).not.toHaveBeenCalled();
+  });
+
+  it.each(["explicit", null, "client-preference"])("keeps the effort when the source is %s", async source => {
+    const { autopilot } = setup();
+    expect(await autopilot.chooseTurn({ ...turn, source })).toBeNull();
+  });
+
+  it("keeps the effort when usage cannot be read in time", async () => {
+    const failing = setup({ readUsage: async () => { throw new Error("collector down"); } });
+    expect(await failing.autopilot.chooseTurn(turn)).toBeNull();
+    expect(failing.bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("collector down"));
+    vi.useFakeTimers();
+    const slow = setup({ readUsage: () => new Promise<never>(() => undefined) });
+    const pending = slow.autopilot.chooseTurn(turn);
+    await vi.advanceTimersByTimeAsync(COLD_WAIT_MS);
+    expect(await pending).toBeNull();
+  });
+});

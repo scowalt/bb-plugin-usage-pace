@@ -1,9 +1,10 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { registerAntigravityProvider } from "./lib/antigravity-provider";
-import { DEFAULT_BANDS_TEXT, parseEffortBands, type EffortBands, type UsageReading } from "./lib/autopilot";
+import { DEFAULT_BANDS_TEXT, parseEffortBands, times, type EffortBands, type RunningEffort, type UsageReading } from "./lib/autopilot";
 import { createAutopilot } from "./lib/autopilot-shell";
 import { hasNewThreadSeam, registerNewThreadChooser } from "./lib/new-thread-seam";
+import { hasTurnEffortSeam, registerTurnEffortChooser } from "./lib/turn-effort-seam";
 import { registerGrokProvider } from "./lib/grok-provider";
 import { createGrokUsageSource } from "./lib/grok-usage-source";
 import { createSubscriptionUsageSource } from "./lib/subscription-usage-source";
@@ -121,14 +122,14 @@ export default async function plugin(bb: BbPluginApi) {
     },
     autopilot: {
       type: "boolean",
-      label: "Choose each new thread's model and effort",
-      description: "Picks Opus or Codex Astra from subscription pace, and sets the effort from overall pace. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser.",
+      label: "Choose each new thread's model, and set effort by pace",
+      description: "Picks Opus or Codex Astra for a new thread from subscription pace, and sets its effort from overall pace. Before each later turn, sets the effort from the pace of that thread's own subscription, unless someone named an effort. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser, and with the turn chooser for later turns.",
       default: true,
     },
     autopilotEffortBands: {
       type: "string",
       label: "Autopilot effort bands",
-      description: "Overall pace below each number gets that level; the last entry covers the rest. Levels: low, medium, high, xhigh, max. A level the model lacks drops to the nearest lower one.",
+      description: "Pace below each number gets that level; the last entry covers the rest. A new thread uses the overall pace, a later turn the pace of its own subscription. Levels: low, medium, high, xhigh, max. A level the model lacks drops to the nearest lower one.",
       default: DEFAULT_BANDS_TEXT,
     },
   });
@@ -138,7 +139,6 @@ export default async function plugin(bb: BbPluginApi) {
   let hiddenProviders: string[] = [];
   let autopilotEnabled = true;
   let autopilotBands: EffortBands = parseEffortBands("").bands;
-  let autopilotRegistered = false;
   let aliases = new Map<string, string>();
   let weights = new Map<string, string>();
   const applySettings = async () => {
@@ -237,21 +237,62 @@ export default async function plugin(bb: BbPluginApi) {
     readUsage: readUsageForAutopilot,
   });
 
+  function autopilotChooser(seam: { offered: () => boolean; register: () => void; name: string; missing: string }) {
+    let active = false;
+    let saidMissing = false;
+    return {
+      offered: seam.offered,
+      get active() {
+        return active;
+      },
+      register(): boolean {
+        if (active) return false;
+        if (!seam.offered()) {
+          if (!saidMissing) bb.log.info(seam.missing);
+          saidMissing = true;
+          return false;
+        }
+        try {
+          seam.register();
+          active = true;
+        } catch (error) {
+          bb.log.warn(`Autopilot could not register its ${seam.name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        return active;
+      },
+    };
+  }
+  const newThreads = autopilotChooser({
+    offered: () => hasNewThreadSeam(bb),
+    register: () => registerNewThreadChooser(bb, request => autopilot.choose(request)),
+    name: "new-thread chooser",
+    missing: "Autopilot is on, but this bb has no new-thread chooser yet, so it chooses nothing for new threads.",
+  });
+  const turns = autopilotChooser({
+    offered: () => hasTurnEffortSeam(bb),
+    register: () => registerTurnEffortChooser(bb, turn => autopilot.chooseTurn(turn)),
+    name: "turn chooser",
+    missing: "Autopilot is on, but this bb does not ask before a turn yet, so running threads keep their effort.",
+  });
+
   function registerAutopilot() {
-    if (autopilotRegistered || !autopilotEnabled) return;
-    if (!hasNewThreadSeam(bb)) {
-      bb.log.info("Autopilot is on, but this bb has no new-thread chooser yet, so it chooses nothing.");
-      return;
-    }
-    try {
-      registerNewThreadChooser(bb, request => autopilot.choose(request));
-      autopilotRegistered = true;
-      autopilot.warm();
-    } catch (error) {
-      bb.log.warn(`Autopilot could not register its chooser: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    if (!autopilotEnabled) return;
+    const added = [newThreads.register(), turns.register()];
+    if (added.includes(true)) autopilot.warm();
   }
   registerAutopilot();
+
+  function runningLine(efforts: RunningEffort[]): string {
+    if (!turns.active) {
+      return turns.offered()
+        ? "Running threads keep their effort: Usage Pace could not register its turn chooser (see the plugin log)."
+        : "Running threads keep their effort: this bb does not ask before a turn yet.";
+    }
+    const each = efforts.map(({ subscription, pace, reasoningLevel }) => pace === null
+      ? `${subscription} pace unknown (its threads keep their effort)`
+      : `${subscription} ${reasoningLevel} (${times(pace)})`);
+    return `Running threads whose effort Autopilot chose get, before each turn: ${each.join(", ")}.`;
+  }
 
   async function autopilotCli(args: string[]) {
     const usage = `Usage: ${AUTOPILOT_USAGE}`;
@@ -277,14 +318,16 @@ export default async function plugin(bb: BbPluginApi) {
       hostId = resolved.hostId;
     }
     const choice = await autopilot.choose({ origin: "cli", hostId, requested: { providerId: null, model: null, reasoningLevel: null }, sources: { providerId: null, model: null, reasoningLevel: null } });
-    if (json) return { exitCode: 0, stdout: JSON.stringify({ enabled: autopilotEnabled, active: autopilotRegistered, hostId, choice }) };
-    if (choice === null) return { exitCode: 0, stdout: "Autopilot is off. New threads get the model they name, or bb's usual default." };
+    const running = { active: turns.active && autopilotEnabled, efforts: choice === null ? [] : await autopilot.running(hostId) };
+    if (json) return { exitCode: 0, stdout: JSON.stringify({ enabled: autopilotEnabled, active: newThreads.active, hostId, choice, running }) };
+    if (choice === null) return { exitCode: 0, stdout: "Autopilot is off. New threads get the model they name, or bb's usual default.\nRunning threads keep their effort." };
     return {
       exitCode: 0,
       stdout: [
         `New threads get ${choice.providerId} · ${choice.model} at effort ${choice.reasoningLevel}.`,
         `Why: ${choice.reason}`,
-        ...(autopilotRegistered ? [] : ["Not active: this bb has no new-thread chooser yet, so nothing uses this choice."]),
+        ...(newThreads.active ? [] : ["Not active: this bb has no new-thread chooser yet, so nothing uses this choice."]),
+        runningLine(running.efforts),
       ].join("\n"),
     };
   }
@@ -395,7 +438,7 @@ export default async function plugin(bb: BbPluginApi) {
     "  --force  bypass the cache and query providers now",
     "  --json   accounts, pools, and per-window pace; providers is a deprecated accounts alias",
     "",
-    "  autopilot  the model and effort a new thread would get now, and why",
+    "  autopilot  the model and effort a new thread would get now, why, and the effort running threads get",
   ].join("\n");
 
   bb.cli.register({
@@ -409,7 +452,7 @@ export default async function plugin(bb: BbPluginApi) {
       },
       {
         name: "autopilot",
-        summary: "Print the model and effort a new thread would get now, and why",
+        summary: "Print the model and effort a new thread would get now, why, and the effort running threads get",
         usage: AUTOPILOT_USAGE,
       },
     ],

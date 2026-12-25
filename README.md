@@ -31,7 +31,7 @@ Usage Pace also adds a tab for each provider whose bb provider reports no usage.
 
 bb's own Antigravity provider shows Google Antigravity usage, so Usage Pace adds no Antigravity tab. See [Google Antigravity](#google-antigravity).
 
-Usage Pace can also [choose each new thread's model and effort](#model-autopilot) from this usage.
+Usage Pace can also [choose each new thread's model and effort, and adjust the effort before later turns](#model-autopilot), from this usage.
 
 The card belongs to another plugin. Usage Pace only adds nodes to it, and reads the card's own data (`bb--provider-usage` `getUsage`, with the visible provider IDs and cached measurements), so the labels always match. If a bb update changes the card's markup, the tick and the delta stop showing, and nothing else breaks.
 
@@ -164,11 +164,11 @@ Turn it off with the *Keep the Google Antigravity (usage) agent for threads alre
 
 ## Model autopilot
 
-Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-6`) and Astra (`codex`, `gpt-6.3-astra`) on bb's Codex agent, using the usage it already reads. It never picks a Google Antigravity model. You can still pick one by hand.
+Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand, and then keep that thread's effort in step with its subscription's pace. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-6`) and Astra (`codex`, `gpt-6.3-astra`) on bb's Codex agent, using the usage it already reads. It never picks a Google Antigravity model. You can still pick one by hand.
 
-It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). On an older bb the setting does nothing, and `bb usage-pace autopilot` says so. bb allows one chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
+It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). Adjusting [later turns](#effort-on-running-threads) also needs the turn chooser (`bb.providers.experimental_chooseTurnReasoningLevel`). A bb can have one and not the other; `bb usage-pace autopilot` says what each does. bb allows one plugin per chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
-**Which threads.** Threads made in the composer, and threads made by the CLI, an agent or a plugin that name no provider and no model. In the composer, autopilot picks while the Auto switch is on. With Auto off, the thread keeps the provider and model the picker shows, changed or not (bb sends them as `explicit` since scowalt/bb#20), and a plugin's embedded composer keeps the model it named. A spawn that names a provider or a model keeps it. Follow-up messages and forks keep their thread's model.
+**Which threads.** Threads made in the composer, and threads made by the CLI, an agent or a plugin that name no provider and no model. In the composer, autopilot picks while the Auto switch is on. With Auto off, the thread keeps the provider and model the picker shows, changed or not (bb sends them as `explicit` since scowalt/bb#20), and a plugin's embedded composer keeps the model it named. A spawn that names a provider or a model keeps it. Follow-up messages and forks keep their thread's model. The effort of later turns can change, [as below](#effort-on-running-threads), but a fork keeps the effort it copied from its source.
 
 **Which model.** The one with the lowest weekly pace wins, so each subscription uses its quota at about the same rate. Pace is the share of the week's quota used divided by the share of the week that has passed.
 
@@ -179,7 +179,7 @@ It needs a bb that has the new-thread chooser (`bb.providers.experimental_choose
 - Astra is also skipped when it cannot start on the thread's machine: bb's Codex provider is not installed or is disabled there, its model list failed to load, or it does not list `gpt-6.3-astra`. A machine whose Codex login has no subscription usage (an API key, or no login) has no Codex usage, so Astra is skipped there too. Autopilot reads this in the background and keeps a good answer for five minutes, and also an agent that is missing, disabled or does not list the model. It keeps any other failure (a failed read, or a model list that failed to load) for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
 - Unknown Claude usage and every subscription skipped go to Opus. Astra needs known usage. Paces within 0.02 of each other count as a tie, and a tie goes to Opus.
 
-**Which effort.** It follows the overall pace: the mean of each subscription's weekly pace, weighted by its plan in units of a $20 monthly plan. A Claude Max 20x (Ultra) account counts 10, Max 5x 5, Pro 1; Codex Plus counts 1, Pro $100 (`prolite`) 10, Pro $200 20, from OpenAI's statement that those plans give 10× and 20× Plus. So three Max 20x accounts outweigh Codex Plus 30 to 1. A subscription that was skipped for this thread (at its limit, or Astra unable to start on the machine) and one with unknown usage are left out, so an Opus thread on a machine without Codex takes its effort from Claude's pace alone. When all are skipped, the weighted mean of the paces it knows applies. A spawn that names only an effort keeps it, lowered to the nearest level the chosen model has. The default bands, in the `autopilotEffortBands` setting:
+**Which effort.** A new thread follows the overall pace: the mean of each subscription's weekly pace, weighted by its plan in units of a $20 monthly plan. A Claude Max 20x (Ultra) account counts 10, Max 5x 5, Pro 1; Codex Plus counts 1, Pro $100 (`prolite`) 10, Pro $200 20, from OpenAI's statement that those plans give 10× and 20× Plus. So three Max 20x accounts outweigh Codex Plus 30 to 1. A subscription that was skipped for this thread (at its limit, or Astra unable to start on the machine) and one with unknown usage are left out, so an Opus thread on a machine without Codex takes its effort from Claude's pace alone. When all are skipped, the weighted mean of the paces it knows applies. A spawn that names only an effort keeps it, lowered to the nearest level the chosen model has. The default bands, in the `autopilotEffortBands` setting:
 
 | Overall pace | Opus and Astra |
 | --- | --- |
@@ -194,14 +194,30 @@ Astra also lists `ultra` and `persistent`. Autopilot never picks them: `ultra` h
 
 The setting is written `0.7=max,0.9=xhigh,1.0=high,1.2=medium,low`: each number is the overall pace below which that level applies, and the last entry covers the rest. Text that does not parse is ignored with a logged warning, and the defaults apply. A level the model lacks drops to the nearest lower one.
 
-Autopilot never waits on a slow read. When usage has not loaded yet, it waits at most 1.5 seconds, then treats usage as unknown. Turn it off with the *Choose each new thread's model and effort* setting (`autopilot`). It takes effect at once; turning it on again registers the chooser if it was not registered at load.
+### Effort on running threads
 
-To see what a new thread would get now, run `bb usage-pace autopilot` (add `--host <id-or-name>` for another machine, as `bb machine list` names it, and `--json` for scripts). It prints the choice and the reason, for example:
+Before a message starts a new turn on a thread that already exists, bb asks Autopilot for the effort, so the thread follows its subscription's pace as the week goes on.
+
+- **Which threads.** Threads whose effort Autopilot chose when they were created. bb records who chose a thread's effort, so threads started before bb kept that record are not adjusted.
+- **A named effort wins.** A spawn that names an effort is never adjusted. When a person or an agent names one later, in a message or in the thread's own setting, Autopilot leaves the thread alone from then on, also if the name came while the setting was off. The composer sends the effort it shows along with any change you make to a thread's model, speed or permission mode, so such a change counts as naming one.
+- **Which pace.** The thread's own subscription on the thread's machine, not the overall pace. A running thread cannot change subscription, so its effort follows the one it spends. With two equally weighted subscriptions at 0.03× and 1.33×, the overall 0.68× would put the busy one's threads at `max`; instead they get `low` and the idle one's get `max`. The pace is the mean of that subscription's accounts' weekly paces, weighted by plan. The bands and the model's limits are the ones above.
+- **Which models.** `pi` on any `claude-bridge/` model is Claude, and any `codex` model is Codex. So a thread on last month's model still follows. Anything else keeps its effort.
+- **What a change costs.** Claude and Codex keep the conversation cached when the effort changes: 99.9% of it on Opus 5.6 and 95% on Astra, measured in bb on 2026-12-23.
+- **When it keeps the effort.** The pace is unknown, the reading is stale, or every weekly window has just reset. It never falls back to `high`, as a new thread would.
+
+A skip at 90% weekly or 85% on the 5-hour window applies to new threads only; a running thread at that point follows its pace. bb ignores a level the thread's agent does not list, and the turn runs as it would have.
+
+Autopilot never waits on a slow read. When usage has not loaded yet, it waits at most 1.5 seconds, then treats usage as unknown. Turn it off with the *Choose each new thread's model, and set effort by pace* setting (`autopilot`). It takes effect at once. While it is off, running threads keep their effort. Turning it on again resumes the threads nobody named an effort for, and registers the choosers if they were not registered at load.
+
+To see what a new thread would get now, run `bb usage-pace autopilot` (add `--host <id-or-name>` for another machine, as `bb machine list` names it, and `--json` for scripts). It prints the choice, the reason and what running threads get, for example:
 
 ```
 New threads get codex · gpt-6.3-astra at effort max.
 Why: Astra: weekly pace 0.40× vs Claude 0.80×; effort max at overall pace 0.60×
+Running threads whose effort Autopilot chose get, before each turn: Claude xhigh (0.80×), Codex max (0.40×).
 ```
+
+`--json` carries the same under `running`: `active`, and `efforts` with each subscription's `pace` and `reasoningLevel` (both null when the pace is unknown).
 
 ## Claude Code and Codex with bb's provider disabled
 
@@ -268,7 +284,7 @@ bb usage-pace --all        # every window
 bb usage-pace --json       # each window has a `pace` object
 bb usage-pace --tokens     # token totals across BB
 bb usage-pace --resets --json # Codex banked resets on the primary host (unchanged)
-bb usage-pace autopilot    # the model and effort a new thread would get now, and why
+bb usage-pace autopilot    # the model and effort a new thread would get now, why, and running threads' effort
 ```
 
 Text output groups by provider and prints the pool before its accounts. JSON contains `accounts[]` (including `accountKey`, `sources`, `hosts`, `observedAt`, and per-window `pace`) and `pools[]`. `providers[]` is a deprecated alias of `accounts[]` for the 0.4 minor series. Unknown pool values and pace remain null rather than zero. Stale account windows retain the last reported values in JSON with `stale: true` and null pace; text and UI show unknown usage, the last successful reading's age, and any source failure reason. A forced refresh that returns an old reading says the named source couldn't refresh the account, not that the user should refresh again. Claude reset details are in the strip/dialog; `--resets` retains its existing Codex-only behavior.
