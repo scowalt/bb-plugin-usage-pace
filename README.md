@@ -234,11 +234,11 @@ Because the source is discoverable, bb's usage card may also show these tabs. bb
 ### New installations
 
 ```sh
-bb plugin install 'git:https://github.com/scowalt/bb-plugin-usage-pace.git@v0.4.10'
+bb plugin install 'https://github.com/scowalt/bb-plugin-usage-pace.git'
 bb plugin config usage-pace set showStrip true
 ```
 
-The compact footer card is off by default; the second command enables it, including Codex and Claude resets. Reload the app UI after changing `showStrip`. Use `@^0.4.10` instead of `@v0.4.10` to track compatible release tags with `bb plugin update usage-pace`.
+The compact footer card is off by default; the second command enables it, including Codex and Claude resets. Reload the app UI after changing `showStrip`. This tracks the default branch; `bb plugin update usage-pace` installs its latest commit.
 
 ### Upgrades
 
@@ -248,21 +248,21 @@ First inspect the installed source:
 bb plugin source usage-pace
 ```
 
-For an install tracking the repository's default branch or another branch containing 0.4.10, update in place. The same command updates a Git semver-range install when a published release satisfies its range. This keeps the plugin's settings:
+For an install tracking the default branch, update in place. This keeps the plugin's settings:
 
 ```sh
 bb plugin update usage-pace
 ```
 
-An exact tag or commit is pinned: `update` does not move it to a newer release. To move a pinned install to 0.4.10, or change any existing install to a tag or range, remove it and install the new source. **Removal deletes the plugin's settings, secrets, and schedules.** Record your configuration first with `bb plugin config usage-pace`, then restore the settings you need after reinstalling:
+An install pinned to a tag or commit, or tracking a version range, gets nothing new: the release tags stop at v0.4.10. To move it to the default branch, remove it and install again. **Removal deletes the plugin's settings, secrets, and schedules.** Record your configuration first, then restore the settings you need after reinstalling:
 
 ```sh
 bb plugin config usage-pace
 bb plugin remove usage-pace
-bb plugin install 'git:https://github.com/scowalt/bb-plugin-usage-pace.git@v0.4.10'
+bb plugin install 'https://github.com/scowalt/bb-plugin-usage-pace.git'
 ```
 
-Use `@^0.4.10` in that final command to track compatible releases instead. Running `plugin install` over an existing managed install is not an upgrade; bb 0.46.1 refuses the duplicate plugin ID.
+Running `plugin install` over an existing managed install is not an upgrade; bb 0.46.1 refuses the duplicate plugin ID.
 
 ### Installation details
 
@@ -304,7 +304,7 @@ bb **0.48.1+** with bundled Plugin SDK **0.6.104+**. The plugin uses the provide
 ```sh
 bun install
 bun run check   # tsc
-bun run test    # vitest (pace, reset badge/UI, Antigravity health, autopilot) + node:test (token totals)
+bun run test    # vitest on Bun (pace, reset badge/UI, Antigravity health, autopilot, token totals)
 bun run build   # bb plugin build
 bun run check:install # rebuild an isolated copy with production dependencies only
 bun run check:release # includes check:install, metadata/digest and bundle smoke tests
@@ -317,9 +317,11 @@ Tests never run the real `agy`. Tests that reach the spawn boundary use temporar
 
 `check:install` defaults to Bun. Set `BB_INSTALL_NPM_CLI` to the absolute `npm-cli.js` shipped with the BB version under test for exact dependency-install parity (`--ignore-scripts --omit=dev --omit=optional`). Both modes invoke `bb plugin build` in a disposable checkout and make no provider requests. `check:release` honors the same setting.
 
-Build release artifacts with the installed `bb`. Before a release, run `bb plugin types` to repin `@get-bb/plugin-sdk` to that bb's SDK, then raise `engines.bb` and `engines.bbPluginSdk` to match. `check:release` requires all three bundles to carry the same build stamp, the stamped bb and SDK to satisfy `engines`, and the pinned SDK to satisfy `engines.bbPluginSdk`; it does not require one specific bb version. Do not set `BB_CLI`, `BB_CLI_DIR`, or `BB_CLI_LAUNCHER` to another bb, or run an older bb-app launcher from npx: launchers before 0.48.1 re-run whatever `BB_CLI` points at and can spawn copies of themselves until the machine runs out of memory. Never rewrite generated metadata to conceal a mismatch.
+## Release
 
-Before a release, update the version in `package.json` and `package-lock.json`, run the checks and build (including `check:release` with BB's bundled npm), and commit the generated `dist/` bundles alongside their sources. Every artifact's `pluginVersion` must match the package version. Create a new `vX.Y.Z` tag; never move a published tag.
+Merge to `main`. bb installs this plugin from the default branch and builds it from source, so there is no tag or GitHub release to cut. `bb plugin update usage-pace` installs the latest commit. Woodpecker runs the typecheck, the tests, the build and `check:install` on every push and pull request.
+
+Do not set `BB_CLI`, `BB_CLI_DIR`, or `BB_CLI_LAUNCHER` to another bb, or run an older bb-app launcher from npx: launchers before 0.48.1 re-run whatever `BB_CLI` points at and can spawn copies of themselves until the machine runs out of memory.
 
 ---
 

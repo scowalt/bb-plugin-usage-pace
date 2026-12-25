@@ -10,9 +10,16 @@ This routing label is not a security boundary or hardware attestation. The
 pinned image index includes a `linux/amd64` manifest; there is no matrix or
 emulation. Commands, pins and status layout stay unchanged.
 
+## Application checks
+
+The `typecheck-test-build` step runs the typecheck, the Vitest suite, a plugin
+build and `check:install`, which rebuilds a production-only copy with the npm
+that ships with bb-app, as bb does when it installs from `main`. It needs no
+secrets. A push to `main` publishes nothing: bb installs from the default branch.
+
 ## Authored contract
 
-`.woodpecker.yaml` ports only `.github/workflows/no-comments.yml`: job
+The `no-comments` step ports `.github/workflows/no-comments.yml`: job
 `no-comments` in workflow `Comment-free source`. Both original commands run in
 order, fail closed, and need no job secrets:
 
@@ -44,12 +51,9 @@ existing exclusions and all 13 regression tests. Neither hosted command needs
 history, all refs, submodules, application dependencies, or provider data; a
 current checkout with Git metadata is sufficient. No custom clone is needed.
 
-The README's TypeScript/application tests, BB builds, production-only install
-checks, release smoke checks, generated bundles and tagging remain local release
-verification, not new hosted gates. They build with the installed bb (baseline
-BB 0.48.1 / SDK 0.6.104 since 0.4.6); keep locks and hooks unchanged. This repository authors no
-hosted publishing/deployment job or deployment controller configuration. CI must
-not install/reload a live plugin or contact provider/account/reset/auth APIs.
+`check:release` and the committed bundles stay local. This repository authors no
+publishing/deployment job or deployment controller configuration. CI must not
+install/reload a live plugin or contact provider/account/reset/auth APIs.
 
 ## Parent-owned rollout
 

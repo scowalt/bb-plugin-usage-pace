@@ -95,10 +95,10 @@
   ],
   "scripts": {
     "build": "bb plugin build",
-    "check": "tsc --noEmit",
+    "check": "bun --bun tsc --noEmit",
     "check:release": "node scripts/check-release.mjs",
     "check:install": "node scripts/check-install.mjs",
-    "test": "vitest run && node --experimental-strip-types --test tests/token-totals.test.mjs"
+    "test": "bun --bun vitest run"
   },
   "contributors": [
     {
