@@ -237,6 +237,22 @@ describe("skipping a subscription", () => {
 });
 
 describe("early in a window", () => {
+  it("does not borrow an exhausted Claude account's low effort while Codex is warming up", () => {
+    const fresh = { ...weekly(2, 167.75), announcedResetAt: at(25) };
+    const input = reading(claudeAt(2), [codexAccount(2, { windows: [fresh] })]);
+    expect(decide(input)).toMatchObject({ model: CODEX_ASTRA.model, reasoningLevel: "high" });
+    expect(runningEfforts({ usage: input, bands, hostId: null, now: NOW }).find(row => row.subscription === "Codex")?.pace).toBeNull();
+  });
+
+  it("uses the last 10% only during a live Codex announcement and still respects short limits", () => {
+    const week = { ...weekly(95), announcedResetAt: at(2) };
+    const choose = (...windows: UsageWindow[]) => decide(reading(claudeAt(2), [codexAccount(95, { windows })]));
+    expect(choose(week)?.model).toBe(CODEX_ASTRA.model);
+    expect(choose(week, fiveHour(85))?.model).toBe(OPUS.model);
+    expect(choose({ ...week, usedPercent: 100 })?.model).toBe(OPUS.model);
+    expect(choose({ ...week, announcedResetAt: at(-1) })?.model).toBe(OPUS.model);
+  });
+
   it("uses used ÷ elapsed with elapsed floored at 5% when the ratio is null", () => {
     const early = codexAccount(2, { windows: [weekly(2, 167.9)] });
     const choice = decide(reading(claudeAt(1.0), [early]));

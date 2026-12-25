@@ -11,6 +11,7 @@ export const usageWindowSchema = z.object({
   kind: windowKindSchema.optional(),
   model: z.string().nullable().optional(),
   savedResetExpiresAt: z.string().nullable().optional(),
+  announcedResetAt: z.string().datetime({ offset: true }).optional(),
 });
 export type UsageWindow = z.infer<typeof usageWindowSchema>;
 

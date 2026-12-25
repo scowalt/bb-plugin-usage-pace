@@ -235,14 +235,14 @@ function PoolSummary({ pool, provider, onOpen }: { pool: UsagePool; provider: Us
 
 function WindowRow({ window, pace, usageKnown }: { window: UsageWindow; pace: Pace | null; usageKnown: boolean }) {
   const tone = pace?.tone ?? toneForUsed(window.usedPercent);
-  const reset = formatReset(window.resetsAt);
+  const reset = formatReset(window.announcedResetAt ?? window.resetsAt);
   const resetPassed = window.resetsAt !== null && Date.parse(window.resetsAt) <= Date.now();
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2 text-xs">
         <span className="truncate">{window.label}</span>
         <span className="shrink-0 text-muted-foreground tabular-nums">
-          {resetPassed ? "reset passed" : reset ? `resets in ${reset}` : ""}
+          {resetPassed ? "reset passed" : reset ? `${window.announcedResetAt ? "reset expected within" : "resets in"} ${reset}` : ""}
         </span>
         <span
           className="w-10 shrink-0 text-right font-semibold tabular-nums"
