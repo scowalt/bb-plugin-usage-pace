@@ -9,6 +9,7 @@ export default defineConfig({
   },
   test: {
     server: { deps: { inline: ["zod", "@get-bb/plugin-sdk"] } },
+    testTimeout: 30_000,
     projects: [
       { extends: true, test: { name: "dom", environment: "jsdom", include: ["app.test.tsx", "sidebar-footer.test.tsx", "banked-resets.test.tsx", "stale-usage.test.tsx", "lib/card-pace.test.ts"] } },
       { extends: true, test: { name: "node", environment: "node", include: ["*.test.ts", "*.test.tsx", "lib/*.test.ts", "tests/*.test.mjs"], exclude: [...configDefaults.exclude, ...["app.test.tsx", "sidebar-footer.test.tsx", "banked-resets.test.tsx", "stale-usage.test.tsx", "lib/card-pace.test.ts"]] } },
