@@ -23,13 +23,13 @@ const listsAstra = { modelLoadError: null, models: [{ model: CODEX_ASTRA.model }
 
 function setup(overrides: { models?: () => Promise<unknown>; list?: () => Promise<unknown>; readUsage?: () => Promise<UsageReading | null>; enabled?: boolean } = {}) {
   const clock = { now: NOW };
-  const codexModels = vi.fn(overrides.models ?? (async () => listsAstra));
+  const piModels = vi.fn(overrides.models ?? (async () => listsAstra));
   const bb = {
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     sdk: {
       providers: {
         list: vi.fn(overrides.list ?? (async () => [{ id: CODEX_ASTRA.providerId, available: true }])),
-        models: codexModels,
+        models: piModels,
       },
       system: { config: vi.fn(async () => ({ primaryHostId: "server" })) },
     },
@@ -40,11 +40,11 @@ function setup(overrides: { models?: () => Promise<unknown>; list?: () => Promis
     bb: bb as never, signal: controller.signal, now: () => clock.now, readUsage,
     settings: () => ({ enabled: overrides.enabled ?? true, bands: parseEffortBands("").bands }),
   });
-  return { autopilot, bb, readUsage, clock, codexModels };
+  return { autopilot, bb, readUsage, clock, piModels };
 }
 
 describe("the autopilot shell", () => {
-  it("chooses Codex Astra when it has the lower pace and runs on the machine", async () => {
+  it("chooses Astra on Pi when it has the lower pace and runs on the machine", async () => {
     const { autopilot, bb } = setup();
     const choice = await autopilot.choose(appRequest);
     expect(choice).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "max" });
@@ -67,48 +67,48 @@ describe("the autopilot shell", () => {
     expect(bb.sdk.providers.models).toHaveBeenCalledWith(expect.objectContaining({ hostId: "server" }));
   });
 
-  it("falls back to Opus when Codex is missing or does not list the model", async () => {
+  it("falls back to Opus when Pi is missing or does not list the model", async () => {
     const missing = setup({ list: async () => [] });
-    expect((await missing.autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId);
+    expect((await missing.autopilot.choose(appRequest))?.model).toBe(OPUS.model);
     const unlisted = setup({ models: async () => ({ modelLoadError: null, models: [] }) });
     const choice = await unlisted.autopilot.choose(appRequest);
-    expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("does not list gpt-6.3-astra");
+    expect(choice?.model).toBe(OPUS.model);
+    expect(choice?.reason).toContain("does not list openai-codex/gpt-6.3-astra");
   });
 
   it("reuses a fresh machine check and refreshes an old one in the background", async () => {
-    const { autopilot, clock, codexModels } = setup();
+    const { autopilot, clock, piModels } = setup();
     await autopilot.choose(appRequest);
     await autopilot.choose(appRequest);
-    expect(codexModels).toHaveBeenCalledTimes(1);
+    expect(piModels).toHaveBeenCalledTimes(1);
     clock.now += RUNNABILITY_FRESH_MS + 1;
-    codexModels.mockImplementation(async () => ({ modelLoadError: { code: "missing_executable" }, models: [] }));
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(CODEX_ASTRA.providerId);
-    await vi.waitFor(() => expect(codexModels).toHaveBeenCalledTimes(2));
-    await vi.waitFor(async () => expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId));
+    piModels.mockImplementation(async () => ({ modelLoadError: { code: "missing_executable" }, models: [] }));
+    expect((await autopilot.choose(appRequest))?.model).toBe(CODEX_ASTRA.model);
+    await vi.waitFor(() => expect(piModels).toHaveBeenCalledTimes(2));
+    await vi.waitFor(async () => expect((await autopilot.choose(appRequest))?.model).toBe(OPUS.model));
   });
 
-  it("does not recheck soon, or wait, on a machine that simply has no Codex", async () => {
+  it("does not recheck soon, or wait, on a machine that simply has no Pi", async () => {
     const { autopilot, bb, clock } = setup({ list: async () => [] });
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId);
+    expect((await autopilot.choose(appRequest))?.model).toBe(OPUS.model);
     clock.now += RUNNABILITY_RETRY_MS + 1;
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId);
+    expect((await autopilot.choose(appRequest))?.model).toBe(OPUS.model);
     expect(bb.sdk.providers.list).toHaveBeenCalledTimes(1);
   });
 
-  it("checks again soon after Codex Astra could not start, and waits for that check", async () => {
+  it("checks again soon after Astra on Pi could not start, and waits for that check", async () => {
     const hostDown = { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] };
-    const { autopilot, clock, codexModels } = setup({ models: async () => hostDown });
+    const { autopilot, clock, piModels } = setup({ models: async () => hostDown });
     const first = await autopilot.choose(appRequest);
-    expect(first?.providerId).toBe(OPUS.providerId);
-    expect(first?.reason).toContain("Codex cannot start on this machine (failed: Host is not connected)");
-    codexModels.mockImplementation(async () => listsAstra);
+    expect(first?.model).toBe(OPUS.model);
+    expect(first?.reason).toContain("Pi cannot start on this machine (failed: Host is not connected)");
+    piModels.mockImplementation(async () => listsAstra);
     clock.now += RUNNABILITY_RETRY_MS - 1;
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId);
-    expect(codexModels).toHaveBeenCalledTimes(1);
+    expect((await autopilot.choose(appRequest))?.model).toBe(OPUS.model);
+    expect(piModels).toHaveBeenCalledTimes(1);
     clock.now += 2;
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(CODEX_ASTRA.providerId);
-    expect(codexModels).toHaveBeenCalledTimes(2);
+    expect((await autopilot.choose(appRequest))?.model).toBe(CODEX_ASTRA.model);
+    expect(piModels).toHaveBeenCalledTimes(2);
   });
 
   it("decides as unknown instead of waiting past the cold-cache budget", async () => {
@@ -118,30 +118,30 @@ describe("the autopilot shell", () => {
     const pending = autopilot.choose(appRequest);
     await vi.advanceTimersByTimeAsync(COLD_WAIT_MS);
     const choice = await pending;
-    expect(choice).toMatchObject({ providerId: OPUS.providerId, reasoningLevel: "high" });
+    expect(choice).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model, reasoningLevel: "high" });
     expect(choice?.reason).toContain("overall pace unknown");
   });
 
   it("logs and decides as unknown when usage cannot be read", async () => {
     const { autopilot, bb } = setup({ readUsage: async () => { throw new Error("collector down"); } });
     const choice = await autopilot.choose(appRequest);
-    expect(choice?.providerId).toBe(OPUS.providerId);
+    expect(choice?.model).toBe(OPUS.model);
     expect(bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("collector down"));
   });
 
   it("logs and skips Codex when its model list fails", async () => {
     const { autopilot, bb } = setup({ models: async () => { throw new Error("host offline"); } });
     const choice = await autopilot.choose(appRequest);
-    expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("Codex skipped (could not list Codex's models on this machine)");
+    expect(choice?.model).toBe(OPUS.model);
+    expect(choice?.reason).toContain("Codex skipped (could not list Pi's models on this machine)");
     expect(bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("host offline"));
   });
 
   it("logs and falls back to Opus when the machine's agents cannot be listed", async () => {
     const { autopilot, bb } = setup({ list: async () => { throw new Error("host offline"); } });
     const choice = await autopilot.choose(appRequest);
-    expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("Codex skipped (could not check Codex on this machine yet)");
+    expect(choice?.model).toBe(OPUS.model);
+    expect(choice?.reason).toContain("Codex skipped (could not check Pi on this machine yet)");
     expect(bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("host offline"));
   });
 });

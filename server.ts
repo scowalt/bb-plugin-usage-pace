@@ -123,7 +123,7 @@ export default async function plugin(bb: BbPluginApi) {
     autopilot: {
       type: "boolean",
       label: "Choose each new thread's model, and set effort by pace",
-      description: "Picks Opus or Codex Astra for a new thread from subscription pace, and sets its effort from overall pace. Before each later turn, sets the effort from the pace of that thread's own subscription, unless someone named an effort. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser, and with the turn chooser for later turns.",
+      description: "Picks Opus or Astra on Pi for a new thread from subscription pace, and sets its effort from overall pace. Before each later turn, sets the effort from the pace of that thread's own subscription, unless someone named an effort. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser, and with the turn chooser for later turns.",
       default: true,
     },
     autopilotEffortBands: {

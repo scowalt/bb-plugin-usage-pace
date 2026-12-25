@@ -24,15 +24,13 @@ export const OPUS: AutopilotModel = {
   efforts: EFFORTS,
 };
 
-const CODEX_PROVIDER_ID = "codex";
-
 export const CODEX_ASTRA: AutopilotModel = {
   name: "Astra",
   subscription: "Codex",
-  agent: "Codex",
-  providerId: CODEX_PROVIDER_ID,
-  model: "gpt-6.3-astra",
-  efforts: ["low", "medium", "high", "xhigh", "max"],
+  agent: "Pi",
+  providerId: "pi",
+  model: "openai-codex/gpt-6.3-astra",
+  efforts: EFFORTS,
 };
 
 export const CHECKED_MODELS = [CODEX_ASTRA] as const;
@@ -246,7 +244,7 @@ interface Subscription {
 
 const SUBSCRIPTIONS = [
   { model: OPUS, modelPrefix: "claude-bridge/", usageId: CLAUDE_USAGE_ID },
-  { model: CODEX_ASTRA, modelPrefix: "", usageId: CODEX_USAGE_ID },
+  { model: CODEX_ASTRA, modelPrefix: "openai-codex/", usageId: CODEX_USAGE_ID },
 ] as const satisfies readonly Subscription[];
 
 interface Candidate {
@@ -363,7 +361,9 @@ export type RunningTurn = Pick<TurnReasoningLevelRequest, "providerId" | "model"
 
 export function chooseTurnEffort(input: RunningInput & RunningTurn): TurnReasoningLevelChoice | null {
   const subscription = SUBSCRIPTIONS.find(candidate =>
-    candidate.model.providerId === input.providerId && input.model.startsWith(candidate.modelPrefix));
+    input.providerId === CODEX_USAGE_ID
+      ? candidate.usageId === CODEX_USAGE_ID
+      : candidate.model.providerId === input.providerId && input.model.startsWith(candidate.modelPrefix));
   if (!subscription) return null;
   const { pace, reasoningLevel } = runningEffort(subscription, input);
   if (pace === null || reasoningLevel === null || reasoningLevel === input.reasoningLevel) return null;

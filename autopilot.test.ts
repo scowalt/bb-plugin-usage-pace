@@ -61,6 +61,7 @@ interface SetupOptions {
   turnSeamThrows?: boolean;
   settings?: Record<string, boolean | string>;
   codex?: boolean;
+  listsAstra?: boolean;
   seamThrows?: boolean;
   hosts?: ReturnType<typeof makeHostResponse>[];
   used?: { "claude-code": number; codex: number };
@@ -83,8 +84,8 @@ async function setup(options: SetupOptions = {}) {
     sdk: {
       hosts: { list: async () => options.hosts ?? [server] },
       providers: {
-        list: async () => [{ id: "usage-pace-antigravity", available: true }, { id: "acp-antigravity", available: true }, { id: "codex", available: options.codex !== false }],
-        models: async ({ providerId }: { providerId: string }) => ({ modelLoadError: null, models: [{ model: providerId === "codex" ? "gpt-6.3-astra" : "gemini-4-neon" }] }),
+        list: async () => [{ id: "usage-pace-antigravity", available: true }, { id: "acp-antigravity", available: true }, { id: "pi", available: true }],
+        models: async ({ providerId }: { providerId: string }) => ({ modelLoadError: null, models: [{ model: providerId === "pi" && options.listsAstra !== false ? "openai-codex/gpt-6.3-astra" : "gemini-4-neon" }] }),
       },
       system: { config: async () => ({ primaryHostId: "server" }) },
       plugins: {
@@ -204,18 +205,18 @@ describe("autopilot registration", () => {
 });
 
 describe("autopilot choices", () => {
-  it("picks Codex Astra for a composer thread when its pace is lower, ignoring an idle Antigravity", async () => {
+  it("picks Astra on Pi for a composer thread when its pace is lower, ignoring an idle Antigravity", async () => {
     const { choose } = await setup();
     const choice = await choose(request());
-    expect(choice).toEqual({ providerId: "codex", model: "gpt-6.3-astra", reasoningLevel: "medium", reason: expect.any(String) });
+    expect(choice).toEqual({ providerId: "pi", model: "openai-codex/gpt-6.3-astra", reasoningLevel: "medium", reason: expect.any(String) });
     expect(choice?.reason).toMatch(/^Astra: weekly pace 0\.\d\d× vs Claude 1\.\d\d×; effort medium at overall pace 1\.\d\d×$/u);
   });
 
-  it("picks Opus when Codex is not available on the machine", async () => {
-    const { choose } = await setup({ codex: false });
+  it("picks Opus when Pi lacks Astra", async () => {
+    const { choose } = await setup({ listsAstra: false });
     const choice = await choose(request());
     expect(choice).toMatchObject({ providerId: "pi", model: "claude-bridge/claude-opus-5-6" });
-    expect(choice?.reason).toContain("Codex skipped (Codex is not available on this machine)");
+    expect(choice?.reason).toContain("Codex skipped (Pi does not list openai-codex/gpt-6.3-astra on this machine)");
   });
 
   it("leaves a spawn that names a model alone", async () => {
@@ -277,7 +278,7 @@ describe("bb usage-pace autopilot", () => {
     const result = await harness.behavior.runCli(["autopilot"]);
     expect(result.exitCode).toBe(0);
     const [first, second] = (result.stdout ?? "").split("\n");
-    expect(first).toBe("New threads get codex · gpt-6.3-astra at effort medium.");
+    expect(first).toBe("New threads get pi · openai-codex/gpt-6.3-astra at effort medium.");
     expect(second).toMatch(/^Why: Astra: weekly pace /u);
   });
 
@@ -285,7 +286,7 @@ describe("bb usage-pace autopilot", () => {
     const { harness } = await setup();
     for (const args of [["autopilot", "--json", "--host", "server"], ["autopilot", "--host=server", "--json"]]) {
       const output = JSON.parse((await harness.behavior.runCli(args)).stdout ?? "");
-      expect(output).toMatchObject({ enabled: true, active: true, hostId: "server", choice: { providerId: "codex", reasoningLevel: "medium" } });
+      expect(output).toMatchObject({ enabled: true, active: true, hostId: "server", choice: { providerId: "pi", model: "openai-codex/gpt-6.3-astra", reasoningLevel: "medium" } });
     }
   });
 

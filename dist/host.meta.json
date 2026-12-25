@@ -3,9 +3,9 @@
   "sdkVersion": "0.6.329",
   "artifactFormatVersion": 1,
   "pluginId": "usage-pace",
-  "pluginVersion": "0.6.0",
+  "pluginVersion": "0.6.1",
   "builtWith": {
-    "bbVersion": "0.52.1-fork.72",
+    "bbVersion": "0.52.1-fork.74",
     "pluginSdkVersion": "0.6.329"
   },
   "artifactDigest": "70e766100bc86f37bed8d0c3b579eaaad7bdde413063d0ff732b3948f86a6f0b"

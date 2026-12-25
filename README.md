@@ -164,7 +164,7 @@ Turn it off with the *Keep the Google Antigravity (usage) agent for threads alre
 
 ## Model autopilot
 
-Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand, and then keep that thread's effort in step with its subscription's pace. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-6`) and Astra (`codex`, `gpt-6.3-astra`) on bb's Codex agent, using the usage it already reads. It never picks a Google Antigravity model. You can still pick one by hand.
+Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand, and then keep that thread's effort in step with its subscription's pace. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-6`) and Astra (`pi`, `openai-codex/gpt-6.3-astra`), using the usage it already reads. It never picks a Google Antigravity model. You can still pick one by hand.
 
 It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). Adjusting [later turns](#effort-on-running-threads) also needs the turn chooser (`bb.providers.experimental_chooseTurnReasoningLevel`). A bb can have one and not the other; `bb usage-pace autopilot` says what each does. bb allows one plugin per chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
@@ -176,7 +176,7 @@ It needs a bb that has the new-thread chooser (`bb.providers.experimental_choose
 - Early in a window the ratio is not shown, so autopilot divides used by elapsed time with elapsed time floored at 5%.
 - A subscription is skipped when its 5-hour window is at 85% or more, or its weekly use is at 90% or more. For Claude that means the pool's weekly use, or every account's 5-hour window. When every Claude account has a saved reset that clears its weekly limit, the weekly skip moves to 100%, so the quota gets used before the reset is redeemed.
 - A saved Claude reset that expires before the week ends moves Claude's pace target to that expiry (see [How pace is calculated](#how-pace-is-calculated)), which lowers its pace and raises effort. The reason then ends with `Claude paced to use a saved reset by Thu 22:00`.
-- Astra is also skipped when it cannot start on the thread's machine: bb's Codex provider is not installed or is disabled there, its model list failed to load, or it does not list `gpt-6.3-astra`. A machine whose Codex login has no subscription usage (an API key, or no login) has no Codex usage, so Astra is skipped there too. Autopilot reads this in the background and keeps a good answer for five minutes, and also an agent that is missing, disabled or does not list the model. It keeps any other failure (a failed read, or a model list that failed to load) for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
+- Astra is also skipped when it cannot start on the thread's machine: bb's Pi provider is not installed or is disabled there, its model list failed to load, or it does not list `openai-codex/gpt-6.3-astra`. A machine whose Codex login has no subscription usage (an API key, or no login) has no Codex usage, so Astra is skipped there too. Autopilot reads this in the background and keeps a good answer for five minutes, and also an agent that is missing, disabled or does not list the model. It keeps any other failure (a failed read, or a model list that failed to load) for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
 - Unknown Claude usage and every subscription skipped go to Opus. Astra needs known usage. Paces within 0.02 of each other count as a tie, and a tie goes to Opus.
 
 **Which effort.** A new thread follows the overall pace: the mean of each subscription's weekly pace, weighted by its plan in units of a $20 monthly plan. A Claude Max 20x (Ultra) account counts 10, Max 5x 5, Pro 1; Codex Plus counts 1, Pro $100 (`prolite`) 10, Pro $200 20, from OpenAI's statement that those plans give 10× and 20× Plus. So three Max 20x accounts outweigh Codex Plus 30 to 1. A subscription that was skipped for this thread (at its limit, or Astra unable to start on the machine) and one with unknown usage are left out, so an Opus thread on a machine without Codex takes its effort from Claude's pace alone. When all are skipped, the weighted mean of the paces it knows applies. A spawn that names only an effort keeps it, lowered to the nearest level the chosen model has. The default bands, in the `autopilotEffortBands` setting:
@@ -190,7 +190,7 @@ It needs a bb that has the new-thread chooser (`bb.providers.experimental_choose
 | 1.2× and up | low |
 | unknown | high |
 
-Astra also lists `ultra` and `persistent`. Autopilot never picks them: `ultra` hands work to Codex's own subagents, which bb turns off, and `persistent` is not a level of the bands. A spawn that names either gets the band's level instead.
+Pi offers up to `max` for Astra. A spawn that names `ultra` or `persistent` gets the band's level instead.
 
 The setting is written `0.7=max,0.9=xhigh,1.0=high,1.2=medium,low`: each number is the overall pace below which that level applies, and the last entry covers the rest. Text that does not parse is ignored with a logged warning, and the defaults apply. A level the model lacks drops to the nearest lower one.
 
@@ -201,7 +201,7 @@ Before a message starts a new turn on a thread that already exists, bb asks Auto
 - **Which threads.** Threads whose effort Autopilot chose when they were created. bb records who chose a thread's effort, so threads started before bb kept that record are not adjusted.
 - **A named effort wins.** A spawn that names an effort is never adjusted. When a person or an agent names one later, in a message or in the thread's own setting, Autopilot leaves the thread alone from then on, also if the name came while the setting was off. The composer sends the effort it shows along with any change you make to a thread's model, speed or permission mode, so such a change counts as naming one.
 - **Which pace.** The thread's own subscription on the thread's machine, not the overall pace. A running thread cannot change subscription, so its effort follows the one it spends. With two equally weighted subscriptions at 0.03× and 1.33×, the overall 0.68× would put the busy one's threads at `max`; instead they get `low` and the idle one's get `max`. The pace is the mean of that subscription's accounts' weekly paces, weighted by plan. The bands and the model's limits are the ones above.
-- **Which models.** `pi` on any `claude-bridge/` model is Claude, and any `codex` model is Codex. So a thread on last month's model still follows. Anything else keeps its effort.
+- **Which models.** `pi` on any `claude-bridge/` model is Claude, and Pi on `openai-codex/` follows the Codex subscription. Existing native Codex threads still follow Codex usage. So a thread on last month's model still follows. Anything else keeps its effort.
 - **What a change costs.** Claude and Codex keep the conversation cached when the effort changes: 99.9% of it on Opus 5.6 and 95% on Astra, measured in bb on 2026-12-23.
 - **When it keeps the effort.** The pace is unknown, the reading is stale, or every weekly window has just reset. It never falls back to `high`, as a new thread would.
 
@@ -212,7 +212,7 @@ Autopilot never waits on a slow read. When usage has not loaded yet, it waits at
 To see what a new thread would get now, run `bb usage-pace autopilot` (add `--host <id-or-name>` for another machine, as `bb machine list` names it, and `--json` for scripts). It prints the choice, the reason and what running threads get, for example:
 
 ```
-New threads get codex · gpt-6.3-astra at effort max.
+New threads get pi · openai-codex/gpt-6.3-astra at effort max.
 Why: Astra: weekly pace 0.40× vs Claude 0.80×; effort max at overall pace 0.60×
 Running threads whose effort Autopilot chose get, before each turn: Claude xhigh (0.80×), Codex max (0.40×).
 ```
