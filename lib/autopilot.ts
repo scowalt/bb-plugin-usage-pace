@@ -80,9 +80,17 @@ export function parseEffortBands(text: string): { bands: EffortBands; warning: s
   return { bands: parsed, warning: null };
 }
 
-export function effortForPace(bands: EffortBands, pace: number | null): Effort {
-  if (pace === null) return UNKNOWN_EFFORT;
-  return bands.steps.find(step => pace < step.below)?.level ?? bands.rest;
+type BudgetPressure = number | "exhausted" | null;
+
+export function effortForPressure(bands: EffortBands, pressure: BudgetPressure): Effort {
+  if (pressure === null) return UNKNOWN_EFFORT;
+  if (pressure === "exhausted") return bands.rest;
+  return bands.steps.find(step => pressure < step.below)?.level ?? bands.rest;
+}
+
+export function describeBudget(pressure: BudgetPressure): string {
+  if (pressure === null) return "budget unknown";
+  return pressure === "exhausted" ? "budget exhausted" : `budget pressure ${times(pressure)}`;
 }
 
 export function clampEffort(model: AutopilotModel, wanted: Effort): Effort {
@@ -157,6 +165,16 @@ export function autopilotApplies(settings: Pick<AutopilotSettings, "enabled">, r
 interface SubPace {
   pace: number;
   weight: number;
+  timeLeftPercent: number;
+  quotaLeftPercent: number;
+}
+
+function budgetPressure(parts: SubPace[]): BudgetPressure {
+  if (parts.length === 0) return null;
+  const quota = parts.reduce((sum, part) => sum + part.weight * part.quotaLeftPercent, 0);
+  if (quota === 0) return "exhausted";
+  const time = parts.reduce((sum, part) => sum + part.weight * part.timeLeftPercent, 0);
+  return time / quota;
 }
 
 interface Standing {
@@ -181,11 +199,16 @@ function fiveHourOf(account: UsageAccount, belongs: (window: UsageWindow) => boo
   return account.windows.find(window => belongs(window) && (window.kind === "five-hour" || /\b5h\b/iu.test(window.label)));
 }
 
-function weeklyPace(account: UsageAccount, window: UsageWindow, fetchedAt: string, now: number): { used: number; elapsed: number; early: boolean } | null {
+function weeklyPace(account: UsageAccount, window: UsageWindow, fetchedAt: string, now: number) {
   const pace = paceForWindows([window], observationTime(account, fetchedAt, now))[0];
   if (!pace) return null;
-  const early = pace.ratio === null;
-  return { used: window.usedPercent / 100, elapsed: early ? Math.max(pace.elapsedFraction, MIN_ELAPSED_FRACTION) : pace.elapsedFraction, early };
+  return {
+    used: window.usedPercent / 100,
+    elapsed: pace.ratio === null ? Math.max(pace.elapsedFraction, MIN_ELAPSED_FRACTION) : pace.elapsedFraction,
+    ratio: pace.ratio,
+    timeLeftPercent: 100 * pace.remainingMs / pace.windowMs,
+    quotaLeftPercent: pace.leftPercent,
+  };
 }
 
 function pacedRatio(parts: { weight: number; used: number; elapsed: number }[]): number | null {
@@ -213,10 +236,10 @@ function poolStanding(usageId: string, usage: UsageReading, hostId: string | nul
   const pace = parts.every(part => part.reading !== null)
     ? pacedRatio(parts.map(part => ({ weight: part.weight, ...part.reading! })))
     : null;
-  const subPaces = parts.flatMap(part => {
-    if (part.reading === null || part.reading.early) return [];
-    const ratio = pacedRatio([{ weight: 1, ...part.reading }]);
-    return ratio === null ? [] : [{ pace: ratio, weight: part.weight }];
+  const subPaces = parts.flatMap(({ reading, weight }) => {
+    if (reading === null || reading.ratio === null) return [];
+    const { ratio, timeLeftPercent, quotaLeftPercent } = reading;
+    return [{ pace: ratio, weight, timeLeftPercent, quotaLeftPercent }];
   });
   const fiveHours = weekly.map(({ account }) => fiveHourOf(account, shared));
   const savedResets = weekly.map(({ window }) => Date.parse(window.savedResetExpiresAt ?? ""));
@@ -314,15 +337,13 @@ export function chooseExecution(input: AutopilotInput): AutopilotChoice | null {
 
   const named = request.origin === "app" ? null : namedEffort(request.requested.reasoningLevel);
   const eligible = all.filter(candidate => candidate.skipped === null);
-  const overall = weightedMean((eligible.length > 0 ? eligible : all).flatMap(candidate => candidate.standing.subPaces));
-  const wanted = named ?? effortForPace(settings.bands, overall);
+  const pressure = budgetPressure((eligible.length > 0 ? eligible : all).flatMap(candidate => candidate.standing.subPaces));
+  const wanted = named ?? effortForPressure(settings.bands, pressure);
   const level = clampEffort(model, wanted);
   const clamp = level === wanted ? "" : ` (${wanted} is not offered)`;
   const effort = named !== null
     ? `effort ${level}${clamp} as requested`
-    : overall === null
-      ? `effort ${level}, overall pace unknown`
-      : `effort ${level}${clamp} at overall pace ${times(overall)}`;
+    : `effort ${level}${clamp}, ${describeBudget(pressure)}`;
   const savedResetBy = claude.standing.savedResetBy;
   return {
     providerId: model.providerId,
@@ -342,15 +363,18 @@ export interface RunningInput {
 export interface RunningEffort {
   subscription: string;
   pace: number | null;
+  budgetPressure: BudgetPressure;
   reasoningLevel: Effort | null;
 }
 
 function runningEffort(subscription: Subscription, { usage, bands, hostId, now }: RunningInput): RunningEffort {
-  const pace = weightedMean(standingOf(subscription, usage, hostId, now).subPaces);
+  const parts = standingOf(subscription, usage, hostId, now).subPaces;
+  const pressure = budgetPressure(parts);
   return {
     subscription: subscription.model.subscription,
-    pace,
-    reasoningLevel: pace === null ? null : clampEffort(subscription.model, effortForPace(bands, pace)),
+    pace: weightedMean(parts),
+    budgetPressure: pressure,
+    reasoningLevel: pressure === null ? null : clampEffort(subscription.model, effortForPressure(bands, pressure)),
   };
 }
 
@@ -366,7 +390,7 @@ export function chooseTurnEffort(input: RunningInput & RunningTurn): TurnReasoni
       ? candidate.usageId === CODEX_USAGE_ID
       : candidate.model.providerId === input.providerId && input.model.startsWith(candidate.modelPrefix));
   if (!subscription) return null;
-  const { pace, reasoningLevel } = runningEffort(subscription, input);
-  if (pace === null || reasoningLevel === null || reasoningLevel === input.reasoningLevel) return null;
-  return { reasoningLevel, reason: `${subscription.model.subscription} weekly pace ${times(pace)}: effort ${reasoningLevel}` };
+  const { budgetPressure, reasoningLevel } = runningEffort(subscription, input);
+  if (reasoningLevel === null || reasoningLevel === input.reasoningLevel) return null;
+  return { reasoningLevel, reason: `${subscription.model.subscription} ${describeBudget(budgetPressure)}: effort ${reasoningLevel}` };
 }

@@ -119,7 +119,7 @@ describe("the autopilot shell", () => {
     await vi.advanceTimersByTimeAsync(COLD_WAIT_MS);
     const choice = await pending;
     expect(choice).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model, reasoningLevel: "high" });
-    expect(choice?.reason).toContain("overall pace unknown");
+    expect(choice?.reason).toContain("budget unknown");
   });
 
   it("logs and decides as unknown when usage cannot be read", async () => {
@@ -154,7 +154,7 @@ describe("the autopilot shell on a running thread", () => {
 
   it("answers the effort for a level its chooser picked, without checking the machine's agents", async () => {
     const { autopilot, bb } = setup();
-    expect(await autopilot.chooseTurn(turn)).toEqual({ reasoningLevel: "medium", reason: "Claude weekly pace 1.00×: effort medium" });
+    expect(await autopilot.chooseTurn(turn)).toEqual({ reasoningLevel: "medium", reason: "Claude budget pressure 1.00×: effort medium" });
     expect(bb.sdk.providers.list).not.toHaveBeenCalled();
   });
 

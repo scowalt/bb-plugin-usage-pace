@@ -209,7 +209,7 @@ describe("autopilot choices", () => {
     const { choose } = await setup();
     const choice = await choose(request());
     expect(choice).toEqual({ providerId: "pi", model: "openai-codex/gpt-6.3-astra", reasoningLevel: "medium", reason: expect.any(String) });
-    expect(choice?.reason).toMatch(/^Astra: weekly pace 0\.\d\d× vs Claude 1\.\d\d×; effort medium at overall pace 1\.\d\d×$/u);
+    expect(choice?.reason).toMatch(/^Astra: weekly pace 0\.\d\d× vs Claude 1\.\d\d×; effort medium, budget pressure 1\.\d\d×$/u);
   });
 
   it("picks Opus when Pi lacks Astra", async () => {
@@ -231,8 +231,8 @@ describe("autopilot on running threads", () => {
 
   it("adjusts a thread whose effort its chooser picked, from that thread's own subscription", async () => {
     const { chooseTurn } = await setup({ used: apart });
-    expect(await chooseTurn(runningTurn())).toEqual({ reasoningLevel: "max", reason: "Claude weekly pace 0.03×: effort max" });
-    expect(await chooseTurn(runningTurn({ providerId: "codex", model: "gpt-6.3-astra" }))).toEqual({ reasoningLevel: "low", reason: "Codex weekly pace 1.33×: effort low" });
+    expect(await chooseTurn(runningTurn())).toEqual({ reasoningLevel: "max", reason: "Claude budget pressure 0.45×: effort max" });
+    expect(await chooseTurn(runningTurn({ providerId: "codex", model: "gpt-6.3-astra" }))).toEqual({ reasoningLevel: "low", reason: "Codex budget pressure 1.69×: effort low" });
     expect(await chooseTurn(runningTurn({ source: "explicit" }))).toBeNull();
     expect(await chooseTurn(runningTurn({ source: null }))).toBeNull();
   });
@@ -245,21 +245,21 @@ describe("autopilot on running threads", () => {
     expect(await chooseTurn(runningTurn())).toMatchObject({ reasoningLevel: "max" });
   });
 
-  it("says that an unknown pace keeps the effort", async () => {
+  it("says that an unknown budget keeps the effort", async () => {
     const { harness } = await setup({ used: apart, codex: false, hosts: [] });
-    expect((await harness.behavior.runCli(["autopilot"])).stdout?.split("\n").at(-1)).toBe("Running threads whose effort Autopilot chose get, before each turn: Claude pace unknown (its threads keep their effort), Codex pace unknown (its threads keep their effort).");
+    expect((await harness.behavior.runCli(["autopilot"])).stdout?.split("\n").at(-1)).toBe("Running threads whose effort Autopilot chose get, before each turn: Claude budget unknown (its threads keep their effort), Codex budget unknown (its threads keep their effort).");
   });
 
   it("prints what running threads get", async () => {
     const { harness } = await setup({ used: apart });
     const text = (await harness.behavior.runCli(["autopilot"])).stdout ?? "";
-    expect(text.split("\n").at(-1)).toBe("Running threads whose effort Autopilot chose get, before each turn: Claude max (0.03×), Codex low (1.33×).");
+    expect(text.split("\n").at(-1)).toBe("Running threads whose effort Autopilot chose get, before each turn: Claude max (budget pressure 0.45×), Codex low (budget pressure 1.69×).");
     const output = JSON.parse((await harness.behavior.runCli(["autopilot", "--json"])).stdout ?? "");
     expect(output.running).toEqual({
       active: true,
       efforts: [
-        { subscription: "Claude", pace: expect.closeTo(0.03, 2), reasoningLevel: "max" },
-        { subscription: "Codex", pace: expect.closeTo(1.33, 2), reasoningLevel: "low" },
+        { subscription: "Claude", pace: expect.closeTo(0.03, 2), budgetPressure: expect.closeTo(0.45, 2), reasoningLevel: "max" },
+        { subscription: "Codex", pace: expect.closeTo(1.33, 2), budgetPressure: expect.closeTo(1.69, 2), reasoningLevel: "low" },
       ],
     });
   });
