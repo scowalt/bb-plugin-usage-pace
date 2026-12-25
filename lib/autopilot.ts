@@ -1,6 +1,6 @@
 import type { NewThreadExecutionRequest } from "./new-thread-seam";
 import { formatMoment, MIN_ELAPSED_FRACTION, paceForWindows } from "./pace";
-import { isWeeklyWindow, observationTime, onHost, usableOnHost, usageIsStale, type UsageAccount, type UsageWindow } from "./usage-accounts";
+import { isWeeklyWindow, observationTime, usableOnHost, usageIsStale, type UsageAccount, type UsageWindow } from "./usage-accounts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
@@ -23,17 +23,6 @@ export const OPUS: AutopilotModel = {
   efforts: EFFORTS,
 };
 
-const BB_ANTIGRAVITY_PROVIDER_ID = "acp-antigravity";
-
-export const GEMINI_NEON: AutopilotModel = {
-  name: "Gemini Neon",
-  subscription: "Gemini",
-  agent: "Antigravity",
-  providerId: BB_ANTIGRAVITY_PROVIDER_ID,
-  model: "gemini-4-neon",
-  efforts: ["low", "medium", "high", "xhigh"],
-};
-
 const CODEX_PROVIDER_ID = "codex";
 
 export const CODEX_ASTRA: AutopilotModel = {
@@ -45,18 +34,16 @@ export const CODEX_ASTRA: AutopilotModel = {
   efforts: ["low", "medium", "high", "xhigh", "max"],
 };
 
-export const CHECKED_MODELS = [CODEX_ASTRA, GEMINI_NEON] as const;
+export const CHECKED_MODELS = [CODEX_ASTRA] as const;
 
 export const FIVE_HOUR_LIMIT_PERCENT = 85;
 export const WEEKLY_LIMIT_PERCENT = 90;
 export const TIE_PACE = 0.02;
 export const UNKNOWN_EFFORT: Effort = "high";
 export const DEFAULT_BANDS_TEXT = "0.7=max,0.9=xhigh,1.0=high,1.2=medium,low";
-export const GEMINI_PLAN_WEIGHT = 1;
 
 const CLAUDE_USAGE_ID = "claude-code";
 const CODEX_USAGE_ID = "codex";
-const GEMINI_USAGE_GROUP = "Gemini";
 
 export interface EffortBands {
   steps: readonly { below: number; level: Effort }[];
@@ -243,29 +230,6 @@ function poolStanding(usageId: string, usage: UsageReading, hostId: string | nul
   return { pace, subPaces, blocked, ...(Number.isFinite(savedResetBy) ? { savedResetBy } : {}) };
 }
 
-function geminiStanding(usage: UsageReading, hostId: string | null, now: number): Standing {
-  const group = (window: UsageWindow) => window.model === GEMINI_USAGE_GROUP;
-  const candidates = usage.accounts
-    .filter(account =>
-      account.id === BB_ANTIGRAVITY_PROVIDER_ID
-      && account.status === "ok"
-      && !usageIsStale(account, now)
-      && availableOnHost(account, hostId)
-      && weeklyOf(account, group) !== undefined)
-    .sort((a, b) => Number(hostId !== null && onHost(b, hostId)) - Number(hostId !== null && onHost(a, hostId)) || (b.observedAt ?? 0) - (a.observedAt ?? 0));
-  const account = candidates[0];
-  const window = account && weeklyOf(account, group);
-  if (!account || !window) return { pace: null, subPaces: [], blocked: null };
-  const reading = weeklyPace(account, window, usage.fetchedAt, now);
-  const fiveHour = fiveHourOf(account, group);
-  const blocked =
-    fiveHour && fiveHour.usedPercent >= FIVE_HOUR_LIMIT_PERCENT ? `5h window ${percent(fiveHour.usedPercent)} used`
-      : window.usedPercent >= WEEKLY_LIMIT_PERCENT ? `weekly ${percent(window.usedPercent)} used`
-        : null;
-  const pace = reading === null ? null : pacedRatio([{ weight: 1, ...reading }]);
-  return { pace, subPaces: pace === null || reading?.early ? [] : [{ pace, weight: GEMINI_PLAN_WEIGHT }], blocked };
-}
-
 function weightedMean(parts: SubPace[]): number | null {
   const total = parts.reduce((sum, part) => sum + part.weight, 0);
   return total <= 0 ? null : parts.reduce((sum, part) => sum + part.weight * part.pace, 0) / total;
@@ -301,7 +265,6 @@ function subscriptions(input: AutopilotInput): { claude: Subscription; all: Subs
     all: [
       claude,
       checkedSubscription(CODEX_ASTRA, read(reading => poolStanding(CODEX_USAGE_ID, reading, hostId, now)), input.machine),
-      checkedSubscription(GEMINI_NEON, read(reading => geminiStanding(reading, hostId, now)), input.machine),
     ],
   };
 }

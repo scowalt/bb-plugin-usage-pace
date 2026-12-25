@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { makeAccount, NOW, at } from "../tests/usage-fixtures";
 import {
   DEFAULT_BANDS_TEXT,
-  GEMINI_NEON,
   OPUS,
   autopilotApplies,
   chooseExecution,
@@ -19,8 +18,7 @@ import type { UsageAccount, UsageWindow } from "./usage-accounts";
 
 const bands = parseEffortBands("").bands;
 const runnable: Runnability = { runnable: true };
-const bothRun = new Map([[GEMINI_NEON.providerId, runnable], [CODEX_ASTRA.providerId, runnable]]);
-const machineWith = (gemini: Runnability, codex: Runnability = runnable) => new Map([[GEMINI_NEON.providerId, gemini], [CODEX_ASTRA.providerId, codex]]);
+const machineWith = (codex: Runnability) => new Map([[CODEX_ASTRA.providerId, codex]]);
 const fetchedAt = new Date(NOW).toISOString();
 
 function weekly(usedPercent: number, resetsInHours = 84, model: string | null = null): UsageWindow {
@@ -39,16 +37,15 @@ function claudeAt(pace: number, extra: Partial<UsageAccount> = {}): UsageAccount
   return [claudeAccount("a", [fiveHour(10), weekly(pace * 50)], extra)];
 }
 
-function geminiAccount(weeklyUsed: number, fiveHourUsed = 0, overrides: Partial<UsageAccount> = {}, resetsInHours = 84): UsageAccount {
+function idleAntigravityAccount(): UsageAccount {
   return makeAccount({
     id: "acp-antigravity", displayName: "Antigravity", accountKey: null, accountEmail: null,
     plan: null, planLabel: null, weight: null,
     windows: [
-      { id: "0:Gemini Models: Weekly Limit", kind: "weekly", model: "Gemini", label: "Gemini Models: Weekly Limit", weekly: true, usedPercent: weeklyUsed, resetsAt: at(resetsInHours) },
-      { id: "1:Gemini Models: Five Hour Limit", kind: "five-hour", model: "Gemini", label: "Gemini Models: Five Hour Limit", weekly: false, usedPercent: fiveHourUsed, resetsAt: at(2) },
-      { id: "2:Claude and GPT models: Weekly Limit", kind: "weekly", model: "Claude and GPT", label: "Claude and GPT models: Weekly Limit", weekly: true, usedPercent: 99, resetsAt: at(resetsInHours) },
+      { id: "0:Gemini Models: Weekly Limit", kind: "weekly", model: "Gemini", label: "Gemini Models: Weekly Limit", weekly: true, usedPercent: 0, resetsAt: at(84) },
+      { id: "1:Gemini Models: Five Hour Limit", kind: "five-hour", model: "Gemini", label: "Gemini Models: Five Hour Limit", weekly: false, usedPercent: 0, resetsAt: at(2) },
+      { id: "2:Claude and GPT models: Weekly Limit", kind: "weekly", model: "Claude and GPT", label: "Claude and GPT models: Weekly Limit", weekly: true, usedPercent: 0, resetsAt: at(84) },
     ],
-    ...overrides,
   });
 }
 
@@ -61,11 +58,13 @@ function codexAccount(weeklyUsed: number, overrides: Partial<UsageAccount> = {})
   });
 }
 
+const codexPlus = { plan: { id: "plus", multiplier: 1 }, planLabel: "Plus", weight: 1 };
+
 const reading = (...groups: UsageAccount[][]): UsageReading => ({ accounts: groups.flat(), fetchedAt });
 
 function decide(usage: UsageReading | null, overrides: Partial<AutopilotInput> = {}) {
   return chooseExecution({
-    usage, machine: bothRun, hostId: null, settings: { enabled: true, bands }, now: NOW,
+    usage, machine: machineWith(runnable), hostId: null, settings: { enabled: true, bands }, now: NOW,
     request: { origin: "app", requested: { providerId: "pi", model: "claude-bridge/claude-opus-5-5", reasoningLevel: null }, sources: { providerId: "client-preference", model: "client-preference", reasoningLevel: null } },
     ...overrides,
   });
@@ -73,54 +72,54 @@ function decide(usage: UsageReading | null, overrides: Partial<AutopilotInput> =
 
 describe("which subscription a new thread gets", () => {
   it("sends the thread to the subscription with the lower weekly pace", () => {
-    const gemini = decide(reading(claudeAt(1.0), [geminiAccount(10)]));
-    expect(gemini).toMatchObject({ providerId: GEMINI_NEON.providerId, model: GEMINI_NEON.model });
-    expect(gemini?.reason).toContain("weekly pace 0.20× vs Claude 1.00×");
-    const opus = decide(reading(claudeAt(0.4), [geminiAccount(40)]));
+    const codex = decide(reading(claudeAt(1.0), [codexAccount(10)]));
+    expect(codex).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model });
+    expect(codex?.reason).toContain("weekly pace 0.20× vs Claude 1.00×");
+    const opus = decide(reading(claudeAt(0.4), [codexAccount(40)]));
     expect(opus).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model });
-    expect(opus?.reason).toContain("weekly pace 0.40× vs Gemini 0.80×");
+    expect(opus?.reason).toContain("weekly pace 0.40× vs Codex 0.80×");
   });
 
   it("goes to Opus on a tie within 0.02", () => {
-    const choice = decide(reading(claudeAt(1.0), [geminiAccount(49.5)]));
+    const choice = decide(reading(claudeAt(1.0), [codexAccount(49.5)]));
     expect(choice?.providerId).toBe(OPUS.providerId);
     expect(choice?.reason).toContain("(a tie)");
-    expect(decide(reading(claudeAt(1.0), [geminiAccount(45)]))?.providerId).toBe(GEMINI_NEON.providerId);
+    expect(decide(reading(claudeAt(1.0), [codexAccount(45)]))?.providerId).toBe(CODEX_ASTRA.providerId);
   });
 
   it("goes to Opus when either usage is unknown", () => {
     const cold = decide(null);
     expect(cold).toMatchObject({ providerId: OPUS.providerId, reasoningLevel: "high" });
     expect(cold?.reason).toContain("overall pace unknown");
-    const noGemini = decide(reading(claudeAt(1.0)));
-    expect(noGemini?.providerId).toBe(OPUS.providerId);
-    expect(noGemini?.reason).toContain("Gemini skipped (its usage is unknown)");
-    const staleClaude = decide(reading(claudeAt(1.0, { stale: true }), [geminiAccount(0)]));
+    const noCodex = decide(reading(claudeAt(1.0)));
+    expect(noCodex?.providerId).toBe(OPUS.providerId);
+    expect(noCodex?.reason).toContain("Codex skipped (its usage is unknown)");
+    const staleClaude = decide(reading(claudeAt(1.0, { stale: true }), [codexAccount(0)]));
     expect(staleClaude?.providerId).toBe(OPUS.providerId);
     expect(staleClaude?.reason).toContain("Claude usage unknown");
   });
 
-  it("treats a Gemini reading past its reset as unknown", () => {
-    const expired = geminiAccount(0, 0, {}, -1);
+  it("treats a Codex reading past its reset as unknown", () => {
+    const expired = codexAccount(0, { windows: [weekly(0, -1)] });
     expect(decide(reading(claudeAt(1.0), [expired]))?.providerId).toBe(OPUS.providerId);
   });
 
   it("uses only readings available on the thread's machine (local or shared)", () => {
-    const here = geminiAccount(10, 0, { hosts: [{ id: "here", name: "Here" }], observedAt: NOW - 1000 });
-    const there = geminiAccount(80, 0, { hosts: [{ id: "there", name: "There" }], observedAt: NOW });
+    const here = codexAccount(10, { hosts: [{ id: "here", name: "Here" }], observedAt: NOW - 1000 });
+    const there = codexAccount(80, { accountKey: "openai:chatgpt:there", hosts: [{ id: "there", name: "There" }], observedAt: NOW });
     const localClaude = claudeAccount("local", [fiveHour(10), weekly(50)], { hosts: [{ id: "here", name: "Here" }] });
     const choice = decide(reading([localClaude], [there, here]), { hostId: "here" });
-    expect(choice?.providerId).toBe(GEMINI_NEON.providerId);
+    expect(choice?.providerId).toBe(CODEX_ASTRA.providerId);
     expect(choice?.reason).toContain("weekly pace 0.20× vs Claude 1.00×");
   });
 
   it("ignores another machine's Claude subscription when choosing for a host", () => {
     const localClaude = claudeAccount("local", [fiveHour(10), weekly(40)], { hosts: [{ id: "beegent", name: "beegent" }] });
     const remoteClaude = claudeAccount("remote", [fiveHour(10), weekly(90)], { hosts: [{ id: "mac", name: "mac" }] });
-    const localGemini = geminiAccount(55, 0, { hosts: [{ id: "beegent", name: "beegent" }] });
-    const choice = decide(reading([localClaude, remoteClaude], [localGemini]), { hostId: "beegent" });
+    const localCodex = codexAccount(55, { hosts: [{ id: "beegent", name: "beegent" }] });
+    const choice = decide(reading([localClaude, remoteClaude], [localCodex]), { hostId: "beegent" });
     expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("weekly pace 0.80× vs Gemini 1.10×");
+    expect(choice?.reason).toContain("weekly pace 0.80× vs Codex 1.10×");
   });
 
   it("includes shared Claude subscriptions alongside host-local ones", () => {
@@ -129,10 +128,10 @@ describe("which subscription a new thread gets", () => {
       hosts: [],
       sources: [{ pluginId: "claude-accounts", label: "Claude Accounts", resourceId: "shared-b", scope: { kind: "shared" } }],
     });
-    const localGemini = geminiAccount(50, 0, { hosts: [{ id: "beelink", name: "beelink" }] });
-    const choice = decide(reading([localClaude, sharedClaude], [localGemini]), { hostId: "beelink" });
+    const localCodex = codexAccount(50, { hosts: [{ id: "beelink", name: "beelink" }] });
+    const choice = decide(reading([localClaude, sharedClaude], [localCodex]), { hostId: "beelink" });
     expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("weekly pace 0.80× vs Gemini 1.00×");
+    expect(choice?.reason).toContain("weekly pace 0.80× vs Codex 1.00×");
   });
 
   it("does not count an account that is signed out on the target machine", () => {
@@ -149,35 +148,48 @@ describe("which subscription a new thread gets", () => {
     expect(elsewhere?.reasoningLevel).toBe("xhigh");
   });
 
-  it("does not borrow another machine's Gemini reading when the target host has none", () => {
+  it("does not borrow another machine's Codex reading when the target host has none", () => {
     const localClaude = claudeAccount("local", [fiveHour(10), weekly(50)], { hosts: [{ id: "beegent", name: "beegent" }] });
-    const remoteGemini = geminiAccount(0, 0, { hosts: [{ id: "mac", name: "mac" }] });
-    const choice = decide(reading([localClaude], [remoteGemini]), { hostId: "beegent" });
+    const remoteCodex = codexAccount(0, { hosts: [{ id: "mac", name: "mac" }] });
+    const choice = decide(reading([localClaude], [remoteCodex]), { hostId: "beegent" });
     expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("Gemini skipped (its usage is unknown)");
+    expect(choice?.reason).toContain("Codex skipped (its usage is unknown)");
   });
 
   it("weights Claude accounts by plan weight, as the pool does", () => {
     const big = claudeAccount("big", [weekly(25)], { weight: 10 });
     const small = claudeAccount("small", [weekly(100)], { weight: 1 });
-    const choice = decide(reading([big, small], [geminiAccount(40)]));
+    const choice = decide(reading([big, small], [codexAccount(40)]));
     expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("weekly pace 0.64× vs Gemini 0.80×");
+    expect(choice?.reason).toContain("weekly pace 0.64× vs Codex 0.80×");
+  });
+});
+
+describe("Google Antigravity", () => {
+  it("is never chosen or mentioned, even idle and available while Claude and Codex are both busy", () => {
+    const machine = new Map([[CODEX_ASTRA.providerId, runnable], ["acp-antigravity", runnable]]);
+    const idle = [idleAntigravityAccount()];
+    const busy = decide(reading(claudeAt(1.5), [codexAccount(70)], idle), { machine });
+    expect(busy).toMatchObject({ providerId: CODEX_ASTRA.providerId, reasoningLevel: "low" });
+    expect(busy?.reason).toBe("Astra: weekly pace 1.40× vs Claude 1.50×; effort low at overall pace 1.45×");
+    const spent = decide(reading([claudeAccount("a", [weekly(95)])], [codexAccount(95)], idle), { machine });
+    expect(spent).toMatchObject({ providerId: OPUS.providerId, reasoningLevel: "low" });
+    expect(spent?.reason).toBe("Opus: all skipped (Claude: weekly 95% used; Codex: weekly 95% used); effort low at overall pace 1.90×");
   });
 });
 
 describe("skipping a subscription", () => {
   it("skips Claude at 90% weekly, and not at 89%", () => {
-    const busy = [geminiAccount(60)];
+    const busy = [codexAccount(60)];
     expect(decide(reading([claudeAccount("a", [weekly(90)])], busy))?.reason).toContain("Claude skipped (weekly 90% used)");
-    expect(decide(reading([claudeAccount("a", [weekly(90)])], busy))?.providerId).toBe(GEMINI_NEON.providerId);
+    expect(decide(reading([claudeAccount("a", [weekly(90)])], busy))?.providerId).toBe(CODEX_ASTRA.providerId);
     const below = decide(reading([claudeAccount("a", [weekly(89, 1)])], busy));
     expect(below?.providerId).toBe(OPUS.providerId);
     expect(below?.reason).not.toContain("Claude skipped");
   });
 
   it("keeps Claude until 100% weekly while a saved reset can clear it", () => {
-    const busy = [geminiAccount(60)];
+    const busy = [codexAccount(60)];
     const saved = (used: number) => claudeAccount("a", [{ ...weekly(used, 30), savedResetExpiresAt: at(10) }]);
     const at95 = decide(reading([saved(95)], busy));
     expect(at95?.providerId).toBe(OPUS.providerId);
@@ -191,10 +203,10 @@ describe("skipping a subscription", () => {
   });
 
   it("skips Claude only when every account's 5h window is at 85% or more", () => {
-    const busy = [geminiAccount(60)];
+    const busy = [codexAccount(60)];
     const both = [claudeAccount("a", [fiveHour(85), weekly(50)]), claudeAccount("b", [fiveHour(99), weekly(50)])];
     const choice = decide(reading(both, busy));
-    expect(choice?.providerId).toBe(GEMINI_NEON.providerId);
+    expect(choice?.providerId).toBe(CODEX_ASTRA.providerId);
     expect(choice?.reason).toContain("5h window at 85% or more on every account");
     const one = [claudeAccount("a", [fiveHour(85), weekly(50)]), claudeAccount("b", [fiveHour(84), weekly(50)])];
     expect(decide(reading(one, busy))?.providerId).toBe(OPUS.providerId);
@@ -204,58 +216,48 @@ describe("skipping a subscription", () => {
 
   it("skips Claude when every account is out of weekly quota", () => {
     const spent = [claudeAccount("a", [weekly(100)]), claudeAccount("b", [weekly(100)])];
-    expect(decide(reading(spent, [geminiAccount(60)]))?.providerId).toBe(GEMINI_NEON.providerId);
+    expect(decide(reading(spent, [codexAccount(60)]))?.providerId).toBe(CODEX_ASTRA.providerId);
   });
 
-  it("skips Gemini at 85% on its 5h window and at 90% weekly, not below", () => {
-    const claude = claudeAt(1.0);
-    const fiveHourSkip = decide(reading(claude, [geminiAccount(10, 85)]));
-    expect(fiveHourSkip?.providerId).toBe(OPUS.providerId);
-    expect(fiveHourSkip?.reason).toContain("Gemini skipped (5h window 85% used)");
-    const weeklySkip = decide(reading(claude, [geminiAccount(90)]));
-    expect(weeklySkip?.providerId).toBe(OPUS.providerId);
-    expect(weeklySkip?.reason).toContain("Gemini skipped (weekly 90% used)");
-    expect(decide(reading(claude, [geminiAccount(10, 84)]))?.providerId).toBe(GEMINI_NEON.providerId);
+  it("skips Codex at 85% on its 5h window, not at 84%", () => {
+    const withFiveHour = (used: number) => [codexAccount(10, { windows: [fiveHour(used), weekly(10)] })];
+    const skipped = decide(reading(claudeAt(1.0), withFiveHour(85)));
+    expect(skipped?.providerId).toBe(OPUS.providerId);
+    expect(skipped?.reason).toContain("Codex skipped (5h window at 85% or more on every account)");
+    expect(decide(reading(claudeAt(1.0), withFiveHour(84)))?.providerId).toBe(CODEX_ASTRA.providerId);
   });
 
   it("goes to Opus when both are skipped", () => {
-    const choice = decide(reading([claudeAccount("a", [weekly(95)])], [geminiAccount(95)]));
+    const choice = decide(reading([claudeAccount("a", [weekly(95)])], [codexAccount(95)]));
     expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("all skipped (Claude: weekly 95% used; Codex: its usage is unknown; Gemini: weekly 95% used)");
-  });
-
-  it("goes to Opus when Gemini Neon cannot start on the machine", () => {
-    const blocked: Runnability = { runnable: false, reason: "Antigravity is not available on this machine", settled: true };
-    const choice = decide(reading(claudeAt(1.0), [geminiAccount(0)]), { machine: machineWith(blocked) });
-    expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("Gemini skipped (Antigravity is not available on this machine)");
+    expect(choice?.reason).toContain("all skipped (Claude: weekly 95% used; Codex: weekly 95% used)");
   });
 });
 
 describe("early in a window", () => {
   it("uses used ÷ elapsed with elapsed floored at 5% when the ratio is null", () => {
-    const early = geminiAccount(2, 0, {}, 167.9);
+    const early = codexAccount(2, { windows: [weekly(2, 167.9)] });
     const choice = decide(reading(claudeAt(1.0), [early]));
-    expect(choice?.providerId).toBe(GEMINI_NEON.providerId);
+    expect(choice?.providerId).toBe(CODEX_ASTRA.providerId);
     expect(choice?.reason).toContain("weekly pace 0.40× vs Claude 1.00×");
   });
 
-  it("reads a Gemini account at 0% as pace 0", () => {
-    const choice = decide(reading(claudeAt(1.0), [geminiAccount(0, 0, {}, 167.99)]));
+  it("reads a Codex account at 0% as pace 0", () => {
+    const choice = decide(reading(claudeAt(1.0), [codexAccount(0, { windows: [weekly(0, 167.99)] })]));
     expect(choice?.reason).toContain("weekly pace 0.00× vs Claude 1.00×");
   });
 
   it("applies the same floor to an early Claude window", () => {
     const claude = [claudeAccount("a", [weekly(2, 167.9)])];
-    const choice = decide(reading(claude, [geminiAccount(30)]));
+    const choice = decide(reading(claude, [codexAccount(30)]));
     expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("weekly pace 0.40× vs Gemini 0.60×");
+    expect(choice?.reason).toContain("weekly pace 0.40× vs Codex 0.60×");
   });
 
   it("does not put threads at max effort right after a usage reset", () => {
     const freshClaude = [claudeAccount("a", [fiveHour(0), weekly(0, 167.9)])];
-    const freshGemini = [geminiAccount(0, 0, {}, 167.9)];
-    const bothFresh = decide(reading(freshClaude, freshGemini));
+    const freshCodex = [codexAccount(0, { windows: [weekly(0, 167.9)] })];
+    const bothFresh = decide(reading(freshClaude, freshCodex));
     expect(bothFresh?.reasoningLevel).toBe("high");
     expect(bothFresh?.reason).toContain("overall pace unknown");
 
@@ -270,7 +272,7 @@ describe("early in a window", () => {
 });
 
 describe("effort", () => {
-  const atOverallPace = (overall: number) => decide(reading(claudeAt(overall), [geminiAccount(overall * 50)]));
+  const atOverallPace = (overall: number) => decide(reading(claudeAt(overall), [codexAccount(overall * 50)]));
 
   it.each([
     [0.5, "max"],
@@ -298,15 +300,8 @@ describe("effort", () => {
     expect(effortForPace(bands, overall)).toBe(level);
   });
 
-  it("clamps max to xhigh on Gemini Neon and says so", () => {
-    const choice = decide(reading(claudeAt(0.6), [geminiAccount(0)]));
-    expect(choice?.providerId).toBe(GEMINI_NEON.providerId);
-    expect(choice?.reasoningLevel).toBe("xhigh");
-    expect(choice?.reason).toContain("effort xhigh (max is not offered) at overall pace 0.55×");
-  });
-
   it("weighs the two paces by plan for effort and falls back to Claude alone", () => {
-    const both = decide(reading(claudeAt(0.8), [geminiAccount(60)]));
+    const both = decide(reading(claudeAt(0.8), [codexAccount(60, codexPlus)]));
     expect(both?.providerId).toBe(OPUS.providerId);
     expect(both?.reasoningLevel).toBe("xhigh");
     expect(both?.reason).toContain("overall pace 0.84×");
@@ -321,49 +316,49 @@ describe("effort", () => {
       claudeAccount("b", [fiveHour(10), weekly(30)]),
       claudeAccount("c", [fiveHour(10), weekly(30)]),
     ];
-    const choice = decide(reading(claudeSubs, [geminiAccount(70)]));
+    const choice = decide(reading(claudeSubs, [codexAccount(70, codexPlus)]));
     expect(choice?.providerId).toBe(OPUS.providerId);
     expect(choice?.reasoningLevel).toBe("max");
     expect(choice?.reason).toContain("overall pace 0.63×");
   });
 
-  it("counts each Claude subscription by its plan, so a Max 20x weighs ten $20 Google plans", () => {
+  it("counts each Claude subscription by its plan, so a Max 20x weighs ten Codex Plus plans", () => {
     const claudeSubs = [
       claudeAccount("a", [fiveHour(10), weekly(50)]),
       claudeAccount("b", [fiveHour(10), weekly(15)]),
       claudeAccount("c", [fiveHour(10), weekly(60)]),
     ];
-    const earlyGemini = geminiAccount(25, 0, {}, 160);
-    const choice = decide(reading(claudeSubs, [earlyGemini]));
+    const earlyCodex = codexAccount(25, { ...codexPlus, windows: [weekly(25, 160)] });
+    const choice = decide(reading(claudeSubs, [earlyCodex]));
     expect(choice?.providerId).toBe(OPUS.providerId);
     expect(choice?.reasoningLevel).toBe("high");
-    expect(choice?.reason).toContain("Gemini 5.25×");
+    expect(choice?.reason).toContain("Codex 5.25×");
     expect(choice?.reason).toContain("overall pace 0.98×");
-    const pro = decide(reading([claudeAccount("p", [fiveHour(10), weekly(20)], { weight: 1 })], [geminiAccount(80)]));
+    const pro = decide(reading([claudeAccount("p", [fiveHour(10), weekly(20)], { weight: 1 })], [codexAccount(80, codexPlus)]));
     expect(pro?.reason).toContain("overall pace 1.00×");
   });
 
   it("leaves a skipped subscription out of the overall pace", () => {
-    const withoutAntigravity = decide(reading(claudeAt(0.8), [geminiAccount(60)]), { machine: machineWith({ runnable: false, reason: "Antigravity is not available on this machine", settled: true }) });
-    expect(withoutAntigravity?.providerId).toBe(OPUS.providerId);
-    expect(withoutAntigravity?.reasoningLevel).toBe("xhigh");
-    expect(withoutAntigravity?.reason).toContain("overall pace 0.80×");
-    const gated = decide(reading(claudeAt(0.8), [geminiAccount(60, 90)]));
+    const withoutCodex = decide(reading(claudeAt(0.8), [codexAccount(60)]), { machine: machineWith({ runnable: false, reason: "Codex is not available on this machine", settled: true }) });
+    expect(withoutCodex?.providerId).toBe(OPUS.providerId);
+    expect(withoutCodex?.reasoningLevel).toBe("xhigh");
+    expect(withoutCodex?.reason).toContain("overall pace 0.80×");
+    const gated = decide(reading(claudeAt(0.8), [codexAccount(60, { windows: [fiveHour(90), weekly(60)] })]));
     expect(gated?.reasoningLevel).toBe("xhigh");
-    const claudeGated = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [geminiAccount(30)]));
-    expect(claudeGated?.providerId).toBe(GEMINI_NEON.providerId);
-    expect(claudeGated?.reasoningLevel).toBe("xhigh");
+    const claudeGated = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [codexAccount(30)]));
+    expect(claudeGated?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(claudeGated?.reasoningLevel).toBe("max");
     expect(claudeGated?.reason).toContain("overall pace 0.60×");
   });
 
   it("uses both known paces when both subscriptions are skipped", () => {
-    const choice = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [geminiAccount(60)]), { machine: machineWith({ runnable: false, reason: "no Antigravity", settled: true }) });
+    const choice = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [codexAccount(60)]), { machine: machineWith({ runnable: false, reason: "no Codex", settled: true }) });
     expect(choice?.providerId).toBe(OPUS.providerId);
     expect(choice?.reasoningLevel).toBe("low");
   });
 
-  it("uses Gemini alone when Claude is unknown", () => {
-    const choice = decide(reading(claudeAt(1.0, { stale: true }), [geminiAccount(50)]));
+  it("uses Codex alone when Claude is unknown", () => {
+    const choice = decide(reading(claudeAt(1.0, { stale: true }), [codexAccount(50)]));
     expect(choice?.reasoningLevel).toBe("medium");
   });
 
@@ -379,8 +374,7 @@ describe("effort", () => {
   });
 
   it("clamps to the nearest lower level a model has", () => {
-    expect(clampEffort(GEMINI_NEON, "max")).toBe("xhigh");
-    expect(clampEffort(GEMINI_NEON, "low")).toBe("low");
+    expect(clampEffort({ ...OPUS, efforts: ["low", "medium", "high", "xhigh"] }, "max")).toBe("xhigh");
     expect(clampEffort(OPUS, "max")).toBe("max");
     expect(clampEffort({ ...OPUS, efforts: ["low", "high"] }, "medium")).toBe("low");
     expect(clampEffort({ ...OPUS, efforts: ["medium", "high"] }, "low")).toBe("medium");
@@ -388,33 +382,16 @@ describe("effort", () => {
 });
 
 describe("Codex Astra", () => {
-  it("gets the thread when its weekly pace is the lowest of the three", () => {
-    const choice = decide(reading(claudeAt(1.0), [geminiAccount(45)], [codexAccount(20)]));
+  it("gets the thread when its weekly pace is the lower one", () => {
+    const choice = decide(reading(claudeAt(1.0), [codexAccount(20)]));
     expect(choice).toMatchObject({ providerId: "codex", model: "gpt-6.3-astra" });
-    expect(choice?.reason).toMatch(/^Astra: weekly pace 0\.40× vs Claude 1\.00×, Gemini 0\.90×;/u);
+    expect(choice?.reason).toMatch(/^Astra: weekly pace 0\.40× vs Claude 1\.00×;/u);
   });
 
-  it("loses to whichever of the others has the lowest pace", () => {
-    expect(decide(reading(claudeAt(0.5), [geminiAccount(45)], [codexAccount(30)]))?.providerId).toBe(OPUS.providerId);
-    const gemini = decide(reading(claudeAt(1.0), [geminiAccount(10)], [codexAccount(30)]));
-    expect(gemini?.providerId).toBe(GEMINI_NEON.providerId);
-    expect(gemini?.reason).toContain("weekly pace 0.20× vs Claude 1.00×, Codex 0.60×");
-  });
-
-  it("breaks a tie for Opus first, then Codex, then Gemini", () => {
-    expect(decide(reading(claudeAt(0.6), [geminiAccount(30)], [codexAccount(30)]))?.providerId).toBe(OPUS.providerId);
-    const codex = decide(reading(claudeAt(1.0), [geminiAccount(30)], [codexAccount(30.5)]));
-    expect(codex?.providerId).toBe(CODEX_ASTRA.providerId);
-    expect(codex?.reason).toContain("Gemini 0.60× (a tie)");
-     const nearLowest = decide(reading(claudeAt(0.5), [geminiAccount(23.5)], [codexAccount(24.25)]));
-    expect(nearLowest?.providerId).toBe(CODEX_ASTRA.providerId);
-    expect(nearLowest?.reason).toContain("vs Claude 0.50×, Gemini 0.47× (a tie)");
-  });
-
-  it("is skipped where Codex cannot start, and the next lowest pace wins", () => {
+  it("is skipped where Codex cannot start, and Opus gets the thread", () => {
     const blocked = { runnable: false, reason: "Codex is not available on this machine", settled: true } as const;
-    const choice = decide(reading(claudeAt(1.0), [geminiAccount(45)], [codexAccount(10)]), { machine: machineWith(runnable, blocked) });
-    expect(choice?.providerId).toBe(GEMINI_NEON.providerId);
+    const choice = decide(reading(claudeAt(1.0), [codexAccount(10)]), { machine: machineWith(blocked) });
+    expect(choice?.providerId).toBe(OPUS.providerId);
     expect(choice?.reason).toContain("Codex skipped (Codex is not available on this machine)");
   });
 
@@ -522,12 +499,12 @@ describe("which requests autopilot covers", () => {
 
   it("covers a spawn that names only an effort, and keeps that effort", () => {
     const named = (reasoningLevel: string, origin = "cli") => ({ origin, requested: { providerId: null, model: null, reasoningLevel }, sources: { providerId: null, model: null, reasoningLevel: "explicit" } });
-    const opus = decide(reading(claudeAt(0.4), [geminiAccount(40)]), { request: named("low") });
+    const opus = decide(reading(claudeAt(0.4), [codexAccount(40)]), { request: named("low") });
     expect(opus).toMatchObject({ providerId: OPUS.providerId, reasoningLevel: "low" });
     expect(opus?.reason).toContain("effort low as requested");
-    const gemini = decide(reading(claudeAt(1.0), [geminiAccount(10)]), { request: named("max") });
-    expect(gemini).toMatchObject({ providerId: GEMINI_NEON.providerId, reasoningLevel: "xhigh" });
-    expect(gemini?.reason).toContain("effort xhigh (max is not offered) as requested");
+    const codex = decide(reading(claudeAt(1.0), [codexAccount(10)]), { request: named("max") });
+    expect(codex).toMatchObject({ providerId: CODEX_ASTRA.providerId, reasoningLevel: "max" });
+    expect(codex?.reason).toContain("effort max as requested");
     expect(decide(reading(claudeAt(1.0)), { request: named("bogus") })?.reasoningLevel).toBe("medium");
     expect(decide(reading(claudeAt(1.0)), { request: named("low", "app") })?.reasoningLevel).toBe("medium");
   });
@@ -538,22 +515,22 @@ describe("which requests autopilot covers", () => {
 });
 
 describe("runnability", () => {
-  const listed = { modelLoadError: null, models: [{ model: "gemini-4-argon" }, { model: GEMINI_NEON.model }] };
-  const available = new Map([[GEMINI_NEON.providerId, true]]);
+  const listed = { modelLoadError: null, models: [{ model: "gpt-6-astra" }, { model: CODEX_ASTRA.model }] };
+  const available = new Map([[CODEX_ASTRA.providerId, true]]);
 
   it("is runnable when the provider is available and lists the model", () => {
-    expect(runnability(GEMINI_NEON, available, listed, "Mac")).toEqual({ runnable: true });
+    expect(runnability(CODEX_ASTRA, available, listed, "Mac")).toEqual({ runnable: true });
   });
 
   it.each([
-    ["providers unreadable", null, listed, "could not check Antigravity on Mac", false],
-    ["provider missing", new Map(), listed, "Antigravity is not available on Mac", true],
-    ["provider disabled", new Map([[GEMINI_NEON.providerId, false]]), listed, "Antigravity is not available on Mac", true],
-    ["catalog unreadable", available, null, "could not list Antigravity's models on Mac", false],
-    ["model load error", available, { modelLoadError: { code: "missing_executable" }, models: [] }, "Antigravity cannot start on Mac (missing_executable)", false],
-    ["model load error with detail", available, { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] }, "Antigravity cannot start on Mac (failed: Host is not connected)", false],
-    ["model not listed", available, { modelLoadError: null, models: [{ model: "gemini-4-argon" }] }, "Antigravity does not list gemini-4-neon on Mac", true],
+    ["providers unreadable", null, listed, "could not check Codex on Mac", false],
+    ["provider missing", new Map(), listed, "Codex is not available on Mac", true],
+    ["provider disabled", new Map([[CODEX_ASTRA.providerId, false]]), listed, "Codex is not available on Mac", true],
+    ["catalog unreadable", available, null, "could not list Codex's models on Mac", false],
+    ["model load error", available, { modelLoadError: { code: "missing_executable" }, models: [] }, "Codex cannot start on Mac (missing_executable)", false],
+    ["model load error with detail", available, { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] }, "Codex cannot start on Mac (failed: Host is not connected)", false],
+    ["model not listed", available, { modelLoadError: null, models: [{ model: "gpt-6-astra" }] }, "Codex does not list gpt-6.3-astra on Mac", true],
   ] as const)("is not runnable when %s", (_name, providers, catalog, reason, settled) => {
-    expect(runnability(GEMINI_NEON, providers, catalog, "Mac")).toEqual({ runnable: false, reason, settled });
+    expect(runnability(CODEX_ASTRA, providers, catalog, "Mac")).toEqual({ runnable: false, reason, settled });
   });
 });

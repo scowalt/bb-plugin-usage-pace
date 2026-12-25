@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NOW, at, makeAccount } from "../tests/usage-fixtures";
-import { CODEX_ASTRA, GEMINI_NEON, OPUS, parseEffortBands, type UsageReading } from "./autopilot";
+import { CODEX_ASTRA, OPUS, parseEffortBands, type UsageReading } from "./autopilot";
 import { COLD_WAIT_MS, RUNNABILITY_FRESH_MS, RUNNABILITY_RETRY_MS, createAutopilot } from "./autopilot-shell";
 
 afterEach(() => {
@@ -11,26 +11,25 @@ const claude = makeAccount({
   accountKey: "a", weight: 10, hosts: [{ id: "mac", name: "Mac" }], signedOutHosts: [],
   windows: [{ id: "weekly", kind: "weekly", model: null, label: "Weekly limit", weekly: true, usedPercent: 50, resetsAt: at(84) }],
 });
-const gemini = makeAccount({
-  id: "acp-antigravity", accountKey: null, weight: null, plan: null, hosts: [{ id: "mac", name: "Mac" }], signedOutHosts: [],
-  windows: [{ id: "0:Gemini Models: Weekly Limit", kind: "weekly", model: "Gemini", label: "Gemini Models: Weekly Limit", weekly: true, usedPercent: 5, resetsAt: at(84) }],
+const codex = makeAccount({
+  id: "codex", accountKey: "openai:chatgpt:c", weight: 10, hosts: [{ id: "mac", name: "Mac" }], signedOutHosts: [],
+  windows: [{ id: "weekly", kind: "weekly", model: null, label: "Weekly limit", weekly: true, usedPercent: 5, resetsAt: at(84) }],
 });
-const usage: UsageReading = { accounts: [claude, gemini], fetchedAt: new Date(NOW).toISOString() };
+const usage: UsageReading = { accounts: [claude, codex], fetchedAt: new Date(NOW).toISOString() };
 
 const noSources = { providerId: null, model: null, reasoningLevel: null };
 const appRequest = { origin: "app", hostId: "mac", requested: { providerId: null, model: null, reasoningLevel: null }, sources: noSources };
-const listsNeon = { modelLoadError: null, models: [{ model: GEMINI_NEON.model }] };
 const listsAstra = { modelLoadError: null, models: [{ model: CODEX_ASTRA.model }] };
 
 function setup(overrides: { models?: () => Promise<unknown>; list?: () => Promise<unknown>; readUsage?: () => Promise<UsageReading | null>; enabled?: boolean } = {}) {
   const clock = { now: NOW };
-  const geminiModels = vi.fn(overrides.models ?? (async () => listsNeon));
+  const codexModels = vi.fn(overrides.models ?? (async () => listsAstra));
   const bb = {
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     sdk: {
       providers: {
-        list: vi.fn(overrides.list ?? (async () => [{ id: GEMINI_NEON.providerId, available: true }, { id: CODEX_ASTRA.providerId, available: true }])),
-        models: vi.fn(async ({ providerId }: { providerId: string }) => (providerId === CODEX_ASTRA.providerId ? listsAstra : geminiModels())),
+        list: vi.fn(overrides.list ?? (async () => [{ id: CODEX_ASTRA.providerId, available: true }])),
+        models: codexModels,
       },
       system: { config: vi.fn(async () => ({ primaryHostId: "server" })) },
     },
@@ -41,30 +40,15 @@ function setup(overrides: { models?: () => Promise<unknown>; list?: () => Promis
     bb: bb as never, signal: controller.signal, now: () => clock.now, readUsage,
     settings: () => ({ enabled: overrides.enabled ?? true, bands: parseEffortBands("").bands }),
   });
-  return { autopilot, bb, readUsage, clock, geminiModels };
+  return { autopilot, bb, readUsage, clock, codexModels };
 }
 
 describe("the autopilot shell", () => {
-  it("chooses Gemini Neon when it is cheaper and runs on the machine", async () => {
+  it("chooses Codex Astra when it has the lower pace and runs on the machine", async () => {
     const { autopilot, bb } = setup();
     const choice = await autopilot.choose(appRequest);
-    expect(choice).toMatchObject({ providerId: GEMINI_NEON.providerId, model: GEMINI_NEON.model, reasoningLevel: "high" });
-    expect(bb.sdk.providers.models).toHaveBeenCalledWith(expect.objectContaining({ hostId: "mac", providerId: GEMINI_NEON.providerId }));
-  });
-
-  it("chooses Codex Astra when it has the lowest pace and runs on the machine, and skips it where it is not installed", async () => {
-    const codex = makeAccount({
-      id: "codex", accountKey: "openai:chatgpt:c", weight: 10, hosts: [{ id: "mac", name: "Mac" }], signedOutHosts: [],
-      windows: [{ id: "weekly", kind: "weekly", model: null, label: "Weekly limit", weekly: true, usedPercent: 2, resetsAt: at(84) }],
-    });
-    const withCodex = async () => ({ ...usage, accounts: [...usage.accounts, codex] });
-    const { autopilot, bb } = setup({ readUsage: withCodex });
-    expect(await autopilot.choose(appRequest)).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model });
+    expect(choice).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "max" });
     expect(bb.sdk.providers.models).toHaveBeenCalledWith(expect.objectContaining({ hostId: "mac", providerId: CODEX_ASTRA.providerId }));
-    const noCodex = setup({ readUsage: withCodex, list: async () => [{ id: GEMINI_NEON.providerId, available: true }] });
-    const choice = await noCodex.autopilot.choose(appRequest);
-    expect(choice?.providerId).toBe(GEMINI_NEON.providerId);
-    expect(choice?.reason).toContain("Codex skipped (Codex is not available on this machine)");
   });
 
   it("reads nothing and chooses nothing when autopilot is off or the request names a model", async () => {
@@ -83,48 +67,48 @@ describe("the autopilot shell", () => {
     expect(bb.sdk.providers.models).toHaveBeenCalledWith(expect.objectContaining({ hostId: "server" }));
   });
 
-  it("falls back to Opus when Antigravity is missing or does not list the model", async () => {
+  it("falls back to Opus when Codex is missing or does not list the model", async () => {
     const missing = setup({ list: async () => [] });
     expect((await missing.autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId);
     const unlisted = setup({ models: async () => ({ modelLoadError: null, models: [] }) });
     const choice = await unlisted.autopilot.choose(appRequest);
     expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("does not list gemini-4-neon");
+    expect(choice?.reason).toContain("does not list gpt-6.3-astra");
   });
 
   it("reuses a fresh machine check and refreshes an old one in the background", async () => {
-    const { autopilot, clock, geminiModels } = setup();
+    const { autopilot, clock, codexModels } = setup();
     await autopilot.choose(appRequest);
     await autopilot.choose(appRequest);
-    expect(geminiModels).toHaveBeenCalledTimes(1);
+    expect(codexModels).toHaveBeenCalledTimes(1);
     clock.now += RUNNABILITY_FRESH_MS + 1;
-    geminiModels.mockImplementation(async () => ({ modelLoadError: { code: "missing_executable" }, models: [] }));
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(GEMINI_NEON.providerId);
-    await vi.waitFor(() => expect(geminiModels).toHaveBeenCalledTimes(2));
+    codexModels.mockImplementation(async () => ({ modelLoadError: { code: "missing_executable" }, models: [] }));
+    expect((await autopilot.choose(appRequest))?.providerId).toBe(CODEX_ASTRA.providerId);
+    await vi.waitFor(() => expect(codexModels).toHaveBeenCalledTimes(2));
     await vi.waitFor(async () => expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId));
   });
 
   it("does not recheck soon, or wait, on a machine that simply has no Codex", async () => {
-    const { autopilot, bb, clock } = setup({ list: async () => [{ id: GEMINI_NEON.providerId, available: true }] });
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(GEMINI_NEON.providerId);
+    const { autopilot, bb, clock } = setup({ list: async () => [] });
+    expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId);
     clock.now += RUNNABILITY_RETRY_MS + 1;
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(GEMINI_NEON.providerId);
+    expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId);
     expect(bb.sdk.providers.list).toHaveBeenCalledTimes(1);
   });
 
-  it("checks again soon after Gemini Neon could not start, and waits for that check", async () => {
+  it("checks again soon after Codex Astra could not start, and waits for that check", async () => {
     const hostDown = { modelLoadError: { code: "failed", detail: "Host is not connected" }, models: [] };
-    const { autopilot, clock, geminiModels } = setup({ models: async () => hostDown });
+    const { autopilot, clock, codexModels } = setup({ models: async () => hostDown });
     const first = await autopilot.choose(appRequest);
     expect(first?.providerId).toBe(OPUS.providerId);
-    expect(first?.reason).toContain("Antigravity cannot start on this machine (failed: Host is not connected)");
-    geminiModels.mockImplementation(async () => listsNeon);
+    expect(first?.reason).toContain("Codex cannot start on this machine (failed: Host is not connected)");
+    codexModels.mockImplementation(async () => listsAstra);
     clock.now += RUNNABILITY_RETRY_MS - 1;
     expect((await autopilot.choose(appRequest))?.providerId).toBe(OPUS.providerId);
-    expect(geminiModels).toHaveBeenCalledTimes(1);
+    expect(codexModels).toHaveBeenCalledTimes(1);
     clock.now += 2;
-    expect((await autopilot.choose(appRequest))?.providerId).toBe(GEMINI_NEON.providerId);
-    expect(geminiModels).toHaveBeenCalledTimes(2);
+    expect((await autopilot.choose(appRequest))?.providerId).toBe(CODEX_ASTRA.providerId);
+    expect(codexModels).toHaveBeenCalledTimes(2);
   });
 
   it("decides as unknown instead of waiting past the cold-cache budget", async () => {
@@ -145,12 +129,11 @@ describe("the autopilot shell", () => {
     expect(bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("collector down"));
   });
 
-  it("logs and skips an agent whose model list fails, still checking the others", async () => {
+  it("logs and skips Codex when its model list fails", async () => {
     const { autopilot, bb } = setup({ models: async () => { throw new Error("host offline"); } });
     const choice = await autopilot.choose(appRequest);
     expect(choice?.providerId).toBe(OPUS.providerId);
-    expect(choice?.reason).toContain("Gemini skipped (could not list Antigravity's models on this machine)");
-    expect(choice?.reason).toContain("Codex skipped (its usage is unknown)");
+    expect(choice?.reason).toContain("Codex skipped (could not list Codex's models on this machine)");
     expect(bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("host offline"));
   });
 
@@ -159,7 +142,6 @@ describe("the autopilot shell", () => {
     const choice = await autopilot.choose(appRequest);
     expect(choice?.providerId).toBe(OPUS.providerId);
     expect(choice?.reason).toContain("Codex skipped (could not check Codex on this machine yet)");
-    expect(choice?.reason).toContain("Gemini skipped (could not check Antigravity on this machine yet)");
     expect(bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("host offline"));
   });
 });

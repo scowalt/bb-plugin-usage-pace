@@ -53,8 +53,8 @@ Provider usage card.
   reset availability is shown separately and never added to the saved count.
   Saved resets do not alter the pace calculation. Badges require a matching provider-issued account identity; unread inventories have no badge.
 - **Model autopilot.** On a bb with the new-thread chooser, Usage Pace picks
-  Opus, Codex Astra or Gemini Neon for each new thread from the three
-  subscriptions' weekly pace, and sets the effort from the overall pace. `bb usage-pace autopilot`
+  Opus or Codex Astra for each new thread from the two subscriptions' weekly
+  pace, and sets the effort from the overall pace. `bb usage-pace autopilot`
   shows what a new thread would get and why.
 - **`bb usage-pace`** prints each window with its pace in a terminal, and
   `--json` gives agents a `pace` object for each window.
@@ -95,11 +95,10 @@ Grok CLI login from `grok login` and asks xAI's billing service for the
 credit window. A setting turns this off.
 
 For Google Antigravity, Usage Pace registers a provider, "Google Antigravity
-(usage)". It runs `agy acp` for threads. Model autopilot no longer uses it: it
-runs Gemini Neon on bb's own Antigravity agent (`acp-antigravity`), which also
-reports the usage that autopilot reads. Usage Pace's agent stays only for
-threads already on it, and a later release will remove it. bb lists it only on
-machines where `agy` is installed. A setting turns this provider off.
+(usage)". It runs `agy acp` for threads. Model autopilot never picks it, or any
+other Antigravity model. Usage Pace's agent stays only for threads already on
+it, and a later release will remove it. bb lists it only on machines where
+`agy` is installed. A setting turns this provider off.
 
 Usage Pace is a fork of Usage Bar by Dmitrii Kapustin (MIT). The optional
 Usage Bar footer strip is still in the plugin, off by default. The Grok Build

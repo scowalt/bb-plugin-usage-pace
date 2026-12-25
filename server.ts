@@ -122,7 +122,7 @@ export default async function plugin(bb: BbPluginApi) {
     autopilot: {
       type: "boolean",
       label: "Choose each new thread's model and effort",
-      description: "Picks Opus, Codex Astra or Gemini Neon from subscription pace, and sets the effort from overall pace. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser.",
+      description: "Picks Opus or Codex Astra from subscription pace, and sets the effort from overall pace. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser.",
       default: true,
     },
     autopilotEffortBands: {

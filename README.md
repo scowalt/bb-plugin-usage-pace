@@ -164,7 +164,7 @@ Turn it off with the *Keep the Google Antigravity (usage) agent for threads alre
 
 ## Model autopilot
 
-Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-6`), Astra (`codex`, `gpt-6.3-astra`) on bb's Codex agent, and Gemini Neon (`acp-antigravity`, `gemini-4-neon`) on bb's own Antigravity agent, using the usage it already reads.
+Usage Pace can pick the model and effort of every new thread, so nobody picks a model by hand. It chooses between Opus (`pi`, `claude-bridge/claude-opus-5-6`) and Astra (`codex`, `gpt-6.3-astra`) on bb's Codex agent, using the usage it already reads. It never picks a Google Antigravity model. You can still pick one by hand.
 
 It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). On an older bb the setting does nothing, and `bb usage-pace autopilot` says so. bb allows one chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
@@ -172,23 +172,23 @@ It needs a bb that has the new-thread chooser (`bb.providers.experimental_choose
 
 **Which model.** The one with the lowest weekly pace wins, so each subscription uses its quota at about the same rate. Pace is the share of the week's quota used divided by the share of the week that has passed.
 
-- Claude uses the plan-weighted pool of your Claude accounts, and Codex the plan-weighted pool of your Codex (ChatGPT) accounts. Gemini uses the `Gemini Models: Weekly Limit` window of bb's Antigravity provider (`acp-antigravity`).
+- Claude uses the plan-weighted pool of your Claude accounts, and Codex the plan-weighted pool of your Codex (ChatGPT) accounts.
 - Early in a window the ratio is not shown, so autopilot divides used by elapsed time with elapsed time floored at 5%.
 - A subscription is skipped when its 5-hour window is at 85% or more, or its weekly use is at 90% or more. For Claude that means the pool's weekly use, or every account's 5-hour window. When every Claude account has a saved reset that clears its weekly limit, the weekly skip moves to 100%, so the quota gets used before the reset is redeemed.
 - A saved Claude reset that expires before the week ends moves Claude's pace target to that expiry (see [How pace is calculated](#how-pace-is-calculated)), which lowers its pace and raises effort. The reason then ends with `Claude paced to use a saved reset by Thu 22:00`.
-- Astra and Gemini Neon are also skipped when they cannot start on the thread's machine: bb's Codex or Antigravity provider is not installed or is disabled there, its model list failed to load, or it does not list `gpt-6.3-astra` or `gemini-4-neon`. A machine whose Codex login has no subscription usage (an API key, or no login) has no Codex usage, so Astra is skipped there too. Autopilot reads this in the background and keeps a good answer for five minutes, and also an agent that is missing, disabled or does not list the model. It keeps any other failure (a failed read, or a model list that failed to load) for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
-- Unknown Claude usage and every subscription skipped go to Opus. Astra and Gemini Neon need known usage. Every pace within 0.02 of the lowest counts as a tie, and a tie goes to Opus, then Astra, then Gemini Neon.
+- Astra is also skipped when it cannot start on the thread's machine: bb's Codex provider is not installed or is disabled there, its model list failed to load, or it does not list `gpt-6.3-astra`. A machine whose Codex login has no subscription usage (an API key, or no login) has no Codex usage, so Astra is skipped there too. Autopilot reads this in the background and keeps a good answer for five minutes, and also an agent that is missing, disabled or does not list the model. It keeps any other failure (a failed read, or a model list that failed to load) for only 30 seconds: the next thread after that waits up to 1.5 seconds for a fresh check, so a failure from a bb restart, when the machine has not reconnected yet, clears by the next thread. The reason gives bb's error detail when there is one, such as `failed: Host is not connected`.
+- Unknown Claude usage and every subscription skipped go to Opus. Astra needs known usage. Paces within 0.02 of each other count as a tie, and a tie goes to Opus.
 
-**Which effort.** It follows the overall pace: the mean of each subscription's weekly pace, weighted by its plan in units of a $20 monthly plan. A Claude Max 20x (Ultra) account counts 10, Max 5x 5, Pro 1; Codex Plus counts 1, Pro $100 (`prolite`) 10, Pro $200 20, from OpenAI's statement that those plans give 10× and 20× Plus; and the Google plan counts 1. So three Max 20x accounts outweigh Gemini 30 to 1. A subscription that was skipped for this thread (at its limit, or Astra or Gemini Neon unable to start on the machine) and one with unknown usage are left out, so an Opus thread on a machine without Antigravity takes its effort from Claude's pace alone. When all are skipped, the weighted mean of the paces it knows applies. A spawn that names only an effort keeps it, lowered to the nearest level the chosen model has. The default bands, in the `autopilotEffortBands` setting:
+**Which effort.** It follows the overall pace: the mean of each subscription's weekly pace, weighted by its plan in units of a $20 monthly plan. A Claude Max 20x (Ultra) account counts 10, Max 5x 5, Pro 1; Codex Plus counts 1, Pro $100 (`prolite`) 10, Pro $200 20, from OpenAI's statement that those plans give 10× and 20× Plus. So three Max 20x accounts outweigh Codex Plus 30 to 1. A subscription that was skipped for this thread (at its limit, or Astra unable to start on the machine) and one with unknown usage are left out, so an Opus thread on a machine without Codex takes its effort from Claude's pace alone. When all are skipped, the weighted mean of the paces it knows applies. A spawn that names only an effort keeps it, lowered to the nearest level the chosen model has. The default bands, in the `autopilotEffortBands` setting:
 
-| Overall pace | Opus | Astra | Gemini Neon |
-| --- | --- | --- | --- |
-| below 0.7× | max | max | xhigh (its top) |
-| 0.7× to 0.9× | xhigh | xhigh | xhigh |
-| 0.9× to 1.0× | high | high | high |
-| 1.0× to 1.2× | medium | medium | medium |
-| 1.2× and up | low | low | low |
-| unknown | high | high | high |
+| Overall pace | Opus and Astra |
+| --- | --- |
+| below 0.7× | max |
+| 0.7× to 0.9× | xhigh |
+| 0.9× to 1.0× | high |
+| 1.0× to 1.2× | medium |
+| 1.2× and up | low |
+| unknown | high |
 
 Astra also lists `ultra` and `persistent`. Autopilot never picks them: `ultra` hands work to Codex's own subagents, which bb turns off, and `persistent` is not a level of the bands. A spawn that names either gets the band's level instead.
 
@@ -199,8 +199,8 @@ Autopilot never waits on a slow read. When usage has not loaded yet, it waits at
 To see what a new thread would get now, run `bb usage-pace autopilot` (add `--host <id-or-name>` for another machine, as `bb machine list` names it, and `--json` for scripts). It prints the choice and the reason, for example:
 
 ```
-New threads get acp-antigravity · gemini-4-neon at effort xhigh.
-Why: Gemini Neon: weekly pace 0.00× vs Claude 0.80×, Codex 0.40×; effort xhigh (max is not offered) at overall pace 0.57×
+New threads get codex · gpt-6.3-astra at effort max.
+Why: Astra: weekly pace 0.40× vs Claude 0.80×; effort max at overall pace 0.60×
 ```
 
 ## Claude Code and Codex with bb's provider disabled
@@ -250,7 +250,7 @@ Use `@^0.4.10` in that final command to track compatible releases instead. Runni
 
 ### Installation details
 
-**Use 0.3.1 or newer for Git installs**: 0.3.0 fails when development dependencies are absent. Release tags include prebuilt bundles, but BB's Git installer rebuilds source with its own build tooling after installing production dependencies. The required SDK runtime is installed automatically; you do not need to install it manually. Sign into Codex with a ChatGPT account or Claude Code with a Claude subscription on each host where you want that provider's reset information. Install `agy` and sign in on each host where you want Google Antigravity usage or Gemini Neon threads.
+**Use 0.3.1 or newer for Git installs**: 0.3.0 fails when development dependencies are absent. Release tags include prebuilt bundles, but BB's Git installer rebuilds source with its own build tooling after installing production dependencies. The required SDK runtime is installed automatically; you do not need to install it manually. Sign into Codex with a ChatGPT account or Claude Code with a Claude subscription on each host where you want that provider's reset information. Install `agy` and sign in on each host where you want Google Antigravity usage or threads.
 
 For a new install from a local checkout:
 
