@@ -10,3 +10,14 @@ steps:
     commands:
       - uv run --no-project --python 3.14 --with-requirements .comment-policy/requirements.txt python .comment-policy/check.py
       - uv run --no-project --python 3.14 --with-requirements .comment-policy/requirements.txt python -m unittest discover -s .comment-policy -p 'test_*.py'
+  - name: typecheck-test-build
+    image: oven/bun:1.4.4-debian@sha256:93d5032fe06d163427822dc1598f420363759bb18155c9cc90eb1be05a64a19e
+    commands:
+      - bun install --frozen-lockfile --ignore-scripts
+      - bun run check
+      - bun run test
+      - mkdir /tmp/bb
+      - bun add --cwd /tmp/bb --ignore-scripts bb-app@0.48.1
+      - export PATH="/tmp/bb/node_modules/.bin:$PATH"
+      - bb plugin build
+      - BB_INSTALL_NPM_CLI=/tmp/bb/node_modules/npm/bin/npm-cli.js bun scripts/check-install.mjs
