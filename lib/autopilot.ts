@@ -1,4 +1,5 @@
 import type { NewThreadExecutionRequest } from "./new-thread-seam";
+import type { TurnReasoningLevelChoice, TurnReasoningLevelRequest } from "./turn-effort-seam";
 import { formatMoment, MIN_ELAPSED_FRACTION, paceForWindows } from "./pace";
 import { isWeeklyWindow, observationTime, usableOnHost, usageIsStale, type UsageAccount, type UsageWindow } from "./usage-accounts";
 
@@ -168,7 +169,7 @@ interface Standing {
 }
 
 const percent = (value: number) => `${Math.round(value)}%`;
-const times = (value: number) => `${value.toFixed(2)}×`;
+export const times = (value: number) => `${value.toFixed(2)}×`;
 
 function availableOnHost(account: UsageAccount, hostId: string | null): boolean {
   return hostId === null || usableOnHost(account, hostId);
@@ -239,13 +240,24 @@ const namedEffort = (level: string | null): Effort | null => (level !== null && 
 
 interface Subscription {
   model: AutopilotModel;
+  modelPrefix: string;
+  usageId: string;
+}
+
+const SUBSCRIPTIONS = [
+  { model: OPUS, modelPrefix: "claude-bridge/", usageId: CLAUDE_USAGE_ID },
+  { model: CODEX_ASTRA, modelPrefix: "", usageId: CODEX_USAGE_ID },
+] as const satisfies readonly Subscription[];
+
+interface Candidate {
+  model: AutopilotModel;
   standing: Standing;
   skipped: string | null;
 }
 
 const UNKNOWN: Standing = { pace: null, subPaces: [], blocked: null };
 
-function checkedSubscription(model: AutopilotModel, standing: Standing, machine: MachineCheck): Subscription {
+function checkedCandidate(model: AutopilotModel, standing: Standing, machine: MachineCheck): Candidate {
   const check = machine.get(model.providerId) ?? { runnable: false, reason: `could not check ${model.agent} in time`, settled: false };
   const skipped =
     standing.blocked !== null ? standing.blocked
@@ -255,42 +267,40 @@ function checkedSubscription(model: AutopilotModel, standing: Standing, machine:
   return { model, standing, skipped };
 }
 
-function subscriptions(input: AutopilotInput): { claude: Subscription; all: Subscription[] } {
-  const { usage, hostId, now } = input;
-  const read = (stand: (usage: UsageReading) => Standing) => (usage ? stand(usage) : UNKNOWN);
-  const standing = read(reading => poolStanding(CLAUDE_USAGE_ID, reading, hostId, now));
-  const claude = { model: OPUS, standing, skipped: standing.blocked };
-  return {
-    claude,
-    all: [
-      claude,
-      checkedSubscription(CODEX_ASTRA, read(reading => poolStanding(CODEX_USAGE_ID, reading, hostId, now)), input.machine),
-    ],
-  };
+function standingOf(subscription: Subscription, usage: UsageReading | null, hostId: string | null, now: number): Standing {
+  return usage ? poolStanding(subscription.usageId, usage, hostId, now) : UNKNOWN;
 }
 
-const paceText = (subscription: Subscription) =>
-  subscription.standing.pace === null ? `${subscription.model.subscription} usage unknown` : `${subscription.model.subscription} ${times(subscription.standing.pace)}`;
+function candidates(input: AutopilotInput): { claude: Candidate; all: Candidate[] } {
+  const read = (subscription: Subscription) => standingOf(subscription, input.usage, input.hostId, input.now);
+  const [fallback, ...checked] = SUBSCRIPTIONS;
+  const standing = read(fallback);
+  const claude = { model: fallback.model, standing, skipped: standing.blocked };
+  return { claude, all: [claude, ...checked.map(subscription => checkedCandidate(subscription.model, read(subscription), input.machine))] };
+}
 
-function pick({ claude, all }: ReturnType<typeof subscriptions>): { winner: Subscription; why: string } {
-  const eligible = all.filter(subscription => subscription.skipped === null);
+const paceText = (candidate: Candidate) =>
+  candidate.standing.pace === null ? `${candidate.model.subscription} usage unknown` : `${candidate.model.subscription} ${times(candidate.standing.pace)}`;
+
+function pick({ claude, all }: ReturnType<typeof candidates>): { winner: Candidate; why: string } {
+  const eligible = all.filter(candidate => candidate.skipped === null);
   const skipNotes = all
-    .filter(subscription => subscription.skipped !== null)
-    .map(subscription => `; ${subscription.model.subscription} skipped (${subscription.skipped})`)
+    .filter(candidate => candidate.skipped !== null)
+    .map(candidate => `; ${candidate.model.subscription} skipped (${candidate.skipped})`)
     .join("");
   if (eligible.length === 0) {
-    return { winner: claude, why: `all skipped (${all.map(subscription => `${subscription.model.subscription}: ${subscription.skipped}`).join("; ")})` };
+    return { winner: claude, why: `all skipped (${all.map(candidate => `${candidate.model.subscription}: ${candidate.skipped}`).join("; ")})` };
   }
   if (claude.skipped === null && claude.standing.pace === null) {
-    const others = eligible.filter(subscription => subscription !== claude).map(paceText);
+    const others = eligible.filter(candidate => candidate !== claude).map(paceText);
     return { winner: claude, why: `Claude usage unknown${others.length > 0 ? `, vs ${others.join(", ")}` : ""}${skipNotes}` };
   }
-  const paceOf = (subscription: Subscription) => subscription.standing.pace!;
+  const paceOf = (candidate: Candidate) => candidate.standing.pace!;
   const lowest = Math.min(...eligible.map(paceOf));
-  const winner = eligible.find(subscription => paceOf(subscription) <= lowest + TIE_PACE)!;
+  const winner = eligible.find(candidate => paceOf(candidate) <= lowest + TIE_PACE)!;
   const rivals = eligible
-    .filter(subscription => subscription !== winner)
-    .map(subscription => `${paceText(subscription)}${paceOf(subscription) <= lowest + TIE_PACE ? " (a tie)" : ""}`);
+    .filter(candidate => candidate !== winner)
+    .map(candidate => `${paceText(candidate)}${paceOf(candidate) <= lowest + TIE_PACE ? " (a tie)" : ""}`);
   return { winner, why: `weekly pace ${times(paceOf(winner))}${rivals.length > 0 ? ` vs ${rivals.join(", ")}` : ""}${skipNotes}` };
 }
 
@@ -298,14 +308,14 @@ export function chooseExecution(input: AutopilotInput): AutopilotChoice | null {
   const { settings, request, now } = input;
   if (!autopilotApplies(settings, request)) return null;
 
-  const candidates = subscriptions(input);
-  const { claude, all } = candidates;
-  const { winner, why } = pick(candidates);
+  const found = candidates(input);
+  const { claude, all } = found;
+  const { winner, why } = pick(found);
   const model = winner.model;
 
   const named = request.origin === "app" ? null : namedEffort(request.requested.reasoningLevel);
-  const counted = all.filter(subscription => subscription.skipped === null).flatMap(subscription => subscription.standing.subPaces);
-  const overall = weightedMean(counted.length > 0 ? counted : all.flatMap(subscription => subscription.standing.subPaces));
+  const counted = all.filter(candidate => candidate.skipped === null).flatMap(candidate => candidate.standing.subPaces);
+  const overall = weightedMean(counted.length > 0 ? counted : all.flatMap(candidate => candidate.standing.subPaces));
   const wanted = named ?? effortForPace(settings.bands, overall);
   const level = clampEffort(model, wanted);
   const clamp = level === wanted ? "" : ` (${wanted} is not offered)`;
@@ -321,4 +331,41 @@ export function chooseExecution(input: AutopilotInput): AutopilotChoice | null {
     reasoningLevel: level,
     reason: `${model.name}: ${why}; ${effort}${savedResetBy === undefined ? "" : `; Claude paced to use a saved reset by ${formatMoment(savedResetBy, now)}`}`,
   };
+}
+
+export interface RunningInput {
+  usage: UsageReading | null;
+  bands: EffortBands;
+  hostId: string | null;
+  now: number;
+}
+
+export interface RunningEffort {
+  subscription: string;
+  pace: number | null;
+  reasoningLevel: Effort | null;
+}
+
+function runningEffort(subscription: Subscription, { usage, bands, hostId, now }: RunningInput): RunningEffort {
+  const pace = weightedMean(standingOf(subscription, usage, hostId, now).subPaces);
+  return {
+    subscription: subscription.model.subscription,
+    pace,
+    reasoningLevel: pace === null ? null : clampEffort(subscription.model, effortForPace(bands, pace)),
+  };
+}
+
+export function runningEfforts(input: RunningInput): RunningEffort[] {
+  return SUBSCRIPTIONS.map(subscription => runningEffort(subscription, input));
+}
+
+export type RunningTurn = Pick<TurnReasoningLevelRequest, "providerId" | "model" | "reasoningLevel">;
+
+export function chooseTurnEffort(input: RunningInput & RunningTurn): TurnReasoningLevelChoice | null {
+  const subscription = SUBSCRIPTIONS.find(candidate =>
+    candidate.model.providerId === input.providerId && input.model.startsWith(candidate.modelPrefix));
+  if (!subscription) return null;
+  const { pace, reasoningLevel } = runningEffort(subscription, input);
+  if (pace === null || reasoningLevel === null || reasoningLevel === input.reasoningLevel) return null;
+  return { reasoningLevel, reason: `${subscription.model.subscription} weekly pace ${times(pace)}: effort ${reasoningLevel}` };
 }

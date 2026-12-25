@@ -3,6 +3,7 @@ import { createFakePluginHost, makeHostResponse } from "@get-bb/plugin-sdk/testi
 import plugin from "./server";
 import { bankedResetsHostContract } from "./lib/banked-resets-host-contract";
 import type { NewThreadExecutionChooser, NewThreadExecutionRequest } from "./lib/new-thread-seam";
+import type { TurnReasoningLevelChooser, TurnReasoningLevelRequest } from "./lib/turn-effort-seam";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -17,6 +18,12 @@ const request = (overrides: Partial<NewThreadExecutionRequest> = {}): NewThreadE
   projectId: "project", hostId: "server", origin: "app", originPluginId: null, parentThreadId: null,
   requested: { providerId: "claude-code", model: "sonnet", reasoningLevel: null },
   sources: { providerId: "client-preference", model: "client-preference", reasoningLevel: null },
+  ...overrides,
+});
+
+const runningTurn = (overrides: Partial<TurnReasoningLevelRequest> = {}): TurnReasoningLevelRequest => ({
+  threadId: "thr_1", projectId: "project", hostId: "server", providerId: "pi", model: "claude-bridge/claude-opus-5-6",
+  reasoningLevel: "high", source: "chooser",
   ...overrides,
 });
 
@@ -37,25 +44,37 @@ function bbAntigravity(method: string) {
   } };
 }
 
-function bbCodex(method: string) {
+function bbCodex(method: string, usedPercent: number) {
   if (method.endsWith("listResources")) return { resources: [{
     id: "server-codex", providerId: "codex", label: "Codex", accountKey: "openai:chatgpt:uuid-2",
     scope: { kind: "host", hostId: "server", hostName: "Server" },
   }] };
   return { accountKey: "openai:chatgpt:uuid-2", observedAt: Date.now(), usage: {
     status: "ok", plan: null, accountEmail: null, planLabel: null,
-    windows: [{ kind: "weekly", id: "0:Weekly limit", label: "Weekly limit", usedPercent: 55, resetsAt: "2026-11-24T00:00:00.000Z", model: null, cost: null }],
+    windows: [{ kind: "weekly", id: "0:Weekly limit", label: "Weekly limit", usedPercent, resetsAt: "2026-11-24T00:00:00.000Z", model: null, cost: null }],
   } };
 }
 
-async function setup(options: { seam?: boolean; settings?: Record<string, boolean | string>; codex?: boolean; seamThrows?: boolean; hosts?: ReturnType<typeof makeHostResponse>[] } = {}) {
+interface SetupOptions {
+  seam?: boolean;
+  turnSeam?: boolean;
+  turnSeamThrows?: boolean;
+  settings?: Record<string, boolean | string>;
+  codex?: boolean;
+  seamThrows?: boolean;
+  hosts?: ReturnType<typeof makeHostResponse>[];
+  used?: { "claude-code": number; codex: number };
+}
+
+async function setup(options: SetupOptions = {}) {
+  const used = options.used ?? { "claude-code": 60, codex: 55 };
   vi.useFakeTimers({ now: Date.parse("2026-11-20T21:00:00Z"), toFake: ["Date"] });
   const callHost = vi.fn(async ({ input }: { input: unknown }) => {
     const { providerId } = bankedResetsHostContract.readUsage.input.parse(input);
     if (providerId !== "claude-code" && providerId !== "codex") throw new Error(`Usage Pace reads no usage for ${providerId}`);
     return { accountKey: "anthropic:account:uuid-1", usage: {
       status: "ok", plan: null, accountEmail: "one@example.test", planLabel: null,
-      windows: [{ kind: "weekly", id: "0:Weekly limit", label: "Weekly limit", usedPercent: 60, resetsAt: "2026-11-24T00:00:00.000Z", model: null, cost: null }],
+      windows: [{ kind: "weekly", id: "0:Weekly limit", label: "Weekly limit", usedPercent: used[providerId], resetsAt: "2026-11-24T00:00:00.000Z", model: null, cost: null }],
     } };
   });
   let behavior: { callRpc(method: string, input: unknown): Promise<unknown> } | null = null;
@@ -71,7 +90,7 @@ async function setup(options: { seam?: boolean; settings?: Record<string, boolea
       plugins: {
         experimental_discoverRpc: async () => [{ pluginId: "usage-pace", displayName: "Usage Pace" }, { pluginId: "provider-acp", displayName: "ACP providers" }, ...(options.codex === false ? [] : [{ pluginId: "provider-codex", displayName: "Codex" }])],
         callRpc: async ({ pluginId, method, input }: { pluginId: string; method: string; input: unknown }) =>
-          pluginId === "provider-acp" ? bbAntigravity(method) : pluginId === "provider-codex" ? bbCodex(method) : behavior!.callRpc(method, input),
+          pluginId === "provider-acp" ? bbAntigravity(method) : pluginId === "provider-codex" ? bbCodex(method, used.codex) : behavior!.callRpc(method, input),
       },
     },
     experimental_callHostRpc: callHost,
@@ -86,21 +105,63 @@ async function setup(options: { seam?: boolean; settings?: Record<string, boolea
       },
     });
   }
+  const turnChoosers: TurnReasoningLevelChooser[] = [];
+  if (options.turnSeam !== false) {
+    Object.assign(bb.providers, {
+      experimental_chooseTurnReasoningLevel: (chooser: TurnReasoningLevelChooser) => {
+        if (options.turnSeamThrows) throw new Error("another plugin already chooses turns");
+        turnChoosers.push(chooser);
+      },
+    });
+  }
   const warn = vi.spyOn(bb.log, "warn");
+  const info = vi.spyOn(bb.log, "info");
   cleanups.push(() => harness.lifecycle.dispose());
   await plugin(bb);
   const choose = async (value: NewThreadExecutionRequest) => choosers[0]!(value, { signal: new AbortController().signal });
-  return { harness, choosers, choose, warn };
+  const chooseTurn = async (value: TurnReasoningLevelRequest) => turnChoosers[0]!(value, { signal: new AbortController().signal });
+  return { harness, choosers, turnChoosers, choose, chooseTurn, warn, info };
 }
 
 describe("autopilot registration", () => {
-  it("registers one chooser when the API exists and the setting is on", async () => {
-    const { choosers } = await setup();
+  it("registers both choosers when the APIs exist and the setting is on", async () => {
+    const { choosers, turnChoosers } = await setup();
     expect(choosers).toHaveLength(1);
+    expect(turnChoosers).toHaveLength(1);
+  });
+
+  it("still chooses for new threads on a bb that does not ask before a turn, and says so once", async () => {
+    const { harness, choose, turnChoosers, info } = await setup({ turnSeam: false });
+    expect(turnChoosers).toHaveLength(0);
+    expect(await choose(request())).not.toBeNull();
+    await harness.behavior.setSettings({ autopilotEffortBands: "1=low,high" });
+    expect(info.mock.calls.filter(([message]) => String(message).includes("does not ask before a turn yet"))).toHaveLength(1);
+    const text = (await harness.behavior.runCli(["autopilot"])).stdout ?? "";
+    expect(text).toContain("\nRunning threads keep their effort: this bb does not ask before a turn yet.");
+    expect(JSON.parse((await harness.behavior.runCli(["autopilot", "--json"])).stdout ?? "")).toMatchObject({ active: true, running: { active: false } });
+  });
+
+  it("keeps the new-thread chooser when another plugin holds the turn chooser", async () => {
+    const { harness, choose, turnChoosers, warn } = await setup({ turnSeamThrows: true });
+    expect(turnChoosers).toHaveLength(0);
+    expect(await choose(request())).not.toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("turn chooser: another plugin already chooses turns"));
+    const text = (await harness.behavior.runCli(["autopilot"])).stdout ?? "";
+    expect(text).toContain("Running threads keep their effort: Usage Pace could not register its turn chooser");
+    expect(text).not.toContain("Not active");
+    expect(JSON.parse((await harness.behavior.runCli(["autopilot", "--json"])).stdout ?? "")).toMatchObject({ active: true, running: { active: false } });
+  });
+
+  it("adjusts running threads on a bb that only has the turn chooser", async () => {
+    const { harness, choosers, turnChoosers } = await setup({ seam: false });
+    expect(choosers).toHaveLength(0);
+    expect(turnChoosers).toHaveLength(1);
+    const output = JSON.parse((await harness.behavior.runCli(["autopilot", "--json"])).stdout ?? "");
+    expect(output).toMatchObject({ active: false, running: { active: true } });
   });
 
   it("registers nothing on a bb without the API, and the CLI says nothing uses its choice", async () => {
-    const { harness, choosers } = await setup({ seam: false });
+    const { harness, choosers } = await setup({ seam: false, turnSeam: false });
     expect(choosers).toHaveLength(0);
     const result = await harness.behavior.runCli(["autopilot"]);
     expect(result.exitCode).toBe(0);
@@ -109,12 +170,15 @@ describe("autopilot registration", () => {
   });
 
   it("does not register while the setting is off, then registers once when it is turned on", async () => {
-    const { harness, choosers } = await setup({ settings: { autopilot: false } });
+    const { harness, choosers, turnChoosers } = await setup({ settings: { autopilot: false } });
     expect(choosers).toHaveLength(0);
+    expect(turnChoosers).toHaveLength(0);
     await harness.behavior.setSettings({ autopilot: true });
     expect(choosers).toHaveLength(1);
+    expect(turnChoosers).toHaveLength(1);
     await harness.behavior.setSettings({ autopilotEffortBands: "1=low,high" });
     expect(choosers).toHaveLength(1);
+    expect(turnChoosers).toHaveLength(1);
   });
 
   it("keeps loading when another plugin already holds the chooser", async () => {
@@ -143,7 +207,7 @@ describe("autopilot choices", () => {
   it("picks Codex Astra for a composer thread when its pace is lower, ignoring an idle Antigravity", async () => {
     const { choose } = await setup();
     const choice = await choose(request());
-    expect(choice).toMatchObject({ providerId: "codex", model: "gpt-6.3-astra", reasoningLevel: "medium" });
+    expect(choice).toEqual({ providerId: "codex", model: "gpt-6.3-astra", reasoningLevel: "medium", reason: expect.any(String) });
     expect(choice?.reason).toMatch(/^Astra: weekly pace 0\.\d\d× vs Claude 1\.\d\d×; effort medium at overall pace 1\.\d\d×$/u);
   });
 
@@ -158,6 +222,52 @@ describe("autopilot choices", () => {
     const { choose } = await setup();
     expect(await choose(request({ origin: "cli", requested: { providerId: "codex", model: null, reasoningLevel: null } }))).toBeNull();
     expect(await choose(request({ origin: "cli", requested: { providerId: null, model: null, reasoningLevel: null } }))).not.toBeNull();
+  });
+});
+
+describe("autopilot on running threads", () => {
+  const apart = { "claude-code": 1.66, codex: 73.63 };
+
+  it("adjusts a thread whose effort its chooser picked, from that thread's own subscription", async () => {
+    const { chooseTurn } = await setup({ used: apart });
+    expect(await chooseTurn(runningTurn())).toEqual({ reasoningLevel: "max", reason: "Claude weekly pace 0.03×: effort max" });
+    expect(await chooseTurn(runningTurn({ providerId: "codex", model: "gpt-6.3-astra" }))).toEqual({ reasoningLevel: "low", reason: "Codex weekly pace 1.33×: effort low" });
+    expect(await chooseTurn(runningTurn({ source: "explicit" }))).toBeNull();
+    expect(await chooseTurn(runningTurn({ source: null }))).toBeNull();
+  });
+
+  it("keeps every effort while autopilot is off, and adjusts again once it is back on", async () => {
+    const { harness, chooseTurn } = await setup({ used: apart });
+    await harness.behavior.setSettings({ autopilot: false });
+    for (const source of ["chooser", "explicit", null]) expect(await chooseTurn(runningTurn({ source }))).toBeNull();
+    await harness.behavior.setSettings({ autopilot: true });
+    expect(await chooseTurn(runningTurn())).toMatchObject({ reasoningLevel: "max" });
+  });
+
+  it("says that an unknown pace keeps the effort", async () => {
+    const { harness } = await setup({ used: apart, codex: false, hosts: [] });
+    expect((await harness.behavior.runCli(["autopilot"])).stdout?.split("\n").at(-1)).toBe("Running threads whose effort Autopilot chose get, before each turn: Claude pace unknown (its threads keep their effort), Codex pace unknown (its threads keep their effort).");
+  });
+
+  it("prints what running threads get", async () => {
+    const { harness } = await setup({ used: apart });
+    const text = (await harness.behavior.runCli(["autopilot"])).stdout ?? "";
+    expect(text.split("\n").at(-1)).toBe("Running threads whose effort Autopilot chose get, before each turn: Claude max (0.03×), Codex low (1.33×).");
+    const output = JSON.parse((await harness.behavior.runCli(["autopilot", "--json"])).stdout ?? "");
+    expect(output.running).toEqual({
+      active: true,
+      efforts: [
+        { subscription: "Claude", pace: expect.closeTo(0.03, 2), reasoningLevel: "max" },
+        { subscription: "Codex", pace: expect.closeTo(1.33, 2), reasoningLevel: "low" },
+      ],
+    });
+  });
+
+  it("says running threads keep their effort while autopilot is off", async () => {
+    const { harness } = await setup({ used: apart });
+    await harness.behavior.setSettings({ autopilot: false });
+    expect((await harness.behavior.runCli(["autopilot"])).stdout).toContain("\nRunning threads keep their effort.");
+    expect(JSON.parse((await harness.behavior.runCli(["autopilot", "--json"])).stdout ?? "").running).toEqual({ active: false, efforts: [] });
   });
 });
 
