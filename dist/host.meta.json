@@ -3,7 +3,7 @@
   "sdkVersion": "0.6.329",
   "artifactFormatVersion": 1,
   "pluginId": "usage-pace",
-  "pluginVersion": "0.5.9",
+  "pluginVersion": "0.6.0",
   "builtWith": {
     "bbVersion": "0.52.1-fork.72",
     "pluginSdkVersion": "0.6.329"
