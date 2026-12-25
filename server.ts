@@ -1,7 +1,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { registerAntigravityProvider } from "./lib/antigravity-provider";
-import { DEFAULT_BANDS_TEXT, parseEffortBands, times, type EffortBands, type RunningEffort, type UsageReading } from "./lib/autopilot";
+import { DEFAULT_BANDS_TEXT, describeBudget, parseEffortBands, type EffortBands, type RunningEffort, type UsageReading } from "./lib/autopilot";
 import { createAutopilot } from "./lib/autopilot-shell";
 import { hasNewThreadSeam, registerNewThreadChooser } from "./lib/new-thread-seam";
 import { hasTurnEffortSeam, registerTurnEffortChooser } from "./lib/turn-effort-seam";
@@ -131,14 +131,14 @@ export default async function plugin(bb: BbPluginApi) {
     },
     autopilot: {
       type: "boolean",
-      label: "Choose each new thread's model, and set effort by pace",
-      description: "Picks Opus or Astra on Pi for a new thread from subscription pace, and sets its effort from overall pace. Before each later turn, sets the effort from the pace of that thread's own subscription, unless someone named an effort. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser, and with the turn chooser for later turns.",
+      label: "Choose each new thread's model, and set effort by remaining budget",
+      description: "Picks Opus or Astra on Pi for a new thread from subscription pace, and sets its effort from the remaining subscription budgets. Before each later turn, sets the effort from that thread's own subscription budget, unless someone named an effort. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser, and with the turn chooser for later turns.",
       default: true,
     },
     autopilotEffortBands: {
       type: "string",
       label: "Autopilot effort bands",
-      description: "Pace below each number gets that level; the last entry covers the rest. A new thread uses the overall pace, a later turn the pace of its own subscription. Levels: low, medium, high, xhigh, max. A level the model lacks drops to the nearest lower one.",
+      description: "Budget pressure is the percentage of time left divided by the percentage of quota left. Below each threshold, use that level; the last entry covers the rest. A new thread pools eligible plans; later turns use their own subscription. Levels: low, medium, high, xhigh, max. A level the model lacks drops to the nearest lower one.",
       default: DEFAULT_BANDS_TEXT,
     },
   });
@@ -301,9 +301,9 @@ export default async function plugin(bb: BbPluginApi) {
         ? "Running threads keep their effort: Usage Pace could not register its turn chooser (see the plugin log)."
         : "Running threads keep their effort: this bb does not ask before a turn yet.";
     }
-    const each = efforts.map(({ subscription, pace, reasoningLevel }) => pace === null
-      ? `${subscription} pace unknown (its threads keep their effort)`
-      : `${subscription} ${reasoningLevel} (${times(pace)})`);
+    const each = efforts.map(({ subscription, budgetPressure, reasoningLevel }) => budgetPressure === null
+      ? `${subscription} budget unknown (its threads keep their effort)`
+      : `${subscription} ${reasoningLevel} (${describeBudget(budgetPressure)})`);
     return `Running threads whose effort Autopilot chose get, before each turn: ${each.join(", ")}.`;
   }
 

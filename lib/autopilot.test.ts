@@ -7,7 +7,7 @@ import {
   chooseExecution,
   chooseTurnEffort,
   clampEffort,
-  effortForPace,
+  effortForPressure,
   CODEX_ASTRA,
   runnability,
   runningEfforts,
@@ -92,7 +92,7 @@ describe("which subscription a new thread gets", () => {
   it("goes to Opus when either usage is unknown", () => {
     const cold = decide(null);
     expect(cold).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model, reasoningLevel: "high" });
-    expect(cold?.reason).toContain("overall pace unknown");
+    expect(cold?.reason).toContain("budget unknown");
     const noCodex = decide(reading(claudeAt(1.0)));
     expect(noCodex?.model).toBe(OPUS.model);
     expect(noCodex?.reason).toContain("Codex skipped (its usage is unknown)");
@@ -144,7 +144,7 @@ describe("which subscription a new thread gets", () => {
     const b = claudeAccount("b", [fiveHour(10), weekly(11, 75.6)], { ...shared, signedOutHosts: [{ id: "beelink", name: "beelink", status: "unauthenticated" }] });
     const there = decide(reading([a, b, c]), { hostId: "beelink" });
     expect(there?.reason).toContain("all skipped (Claude: weekly 95% used");
-    expect(there?.reasoningLevel).toBe("medium");
+    expect(there?.reasoningLevel).toBe("low");
     const elsewhere = decide(reading([a, b, c]), { hostId: "mac" });
     expect(elsewhere?.reason).not.toContain("Claude: weekly");
     expect(elsewhere?.reasoningLevel).toBe("xhigh");
@@ -173,10 +173,10 @@ describe("Google Antigravity", () => {
     const idle = [idleAntigravityAccount()];
     const busy = decide(reading(claudeAt(1.5), [codexAccount(70)], idle), { machine });
     expect(busy).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "low" });
-    expect(busy?.reason).toBe("Astra: weekly pace 1.40× vs Claude 1.50×; effort low at overall pace 1.45×");
+    expect(busy?.reason).toBe("Astra: weekly pace 1.40× vs Claude 1.50×; effort low, budget pressure 1.82×");
     const spent = decide(reading([claudeAccount("a", [weekly(95)])], [codexAccount(95)], idle), { machine });
     expect(spent).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model, reasoningLevel: "low" });
-    expect(spent?.reason).toBe("Opus: all skipped (Claude: weekly 95% used; Codex: weekly 95% used); effort low at overall pace 1.90×");
+    expect(spent?.reason).toBe("Opus: all skipped (Claude: weekly 95% used; Codex: weekly 95% used); effort low, budget pressure 10.00×");
   });
 });
 
@@ -201,7 +201,7 @@ describe("skipping a subscription", () => {
 
   it("paces Claude to the saved reset's expiry, raising effort to use it", () => {
     expect(decide(reading([claudeAccount("a", [weekly(70, 60)])]))?.reasoningLevel).toBe("medium");
-    expect(decide(reading([claudeAccount("a", [{ ...weekly(70, 60), savedResetExpiresAt: at(12) }])]))?.reasoningLevel).toBe("xhigh");
+    expect(decide(reading([claudeAccount("a", [{ ...weekly(70, 60), savedResetExpiresAt: at(12) }])]))?.reasoningLevel).toBe("max");
   });
 
   it("skips Claude only when every account's 5h window is at 85% or more", () => {
@@ -277,20 +277,43 @@ describe("early in a window", () => {
     const freshCodex = [codexAccount(0, { windows: [weekly(0, 167.9)] })];
     const bothFresh = decide(reading(freshClaude, freshCodex));
     expect(bothFresh?.reasoningLevel).toBe("high");
-    expect(bothFresh?.reason).toContain("overall pace unknown");
+    expect(bothFresh?.reason).toContain("budget unknown");
 
     const claudeOnlyFresh = decide(reading(freshClaude));
     expect(claudeOnlyFresh?.reasoningLevel).toBe("high");
-    expect(claudeOnlyFresh?.reason).toContain("overall pace unknown");
+    expect(claudeOnlyFresh?.reason).toContain("budget unknown");
 
     const mixed = decide(reading([claudeAccount("fresh", [fiveHour(0), weekly(0, 167.9)]), claudeAccount("mid", [fiveHour(10), weekly(55)])]));
     expect(mixed?.reasoningLevel).toBe("medium");
-    expect(mixed?.reason).toContain("overall pace 1.10×");
+    expect(mixed?.reason).toContain("budget pressure 1.11×");
   });
 });
 
-describe("effort", () => {
-  const atOverallPace = (overall: number) => decide(reading(claudeAt(overall), [codexAccount(overall * 50)]));
+describe("effort from remaining budget", () => {
+  it("uses Medium for 95% quota left with 97.5% of an announced window remaining", () => {
+    const week = { ...weekly(5, 167.375), announcedResetAt: at(24.375) };
+    const usage = reading(claudeAt(2), [codexAccount(5, { windows: [week] })]);
+    const choice = decide(usage);
+    expect(choice?.reasoningLevel).toBe("medium");
+    expect(choice?.reason).toContain("weekly pace 2.00×");
+    const input = { usage, bands, hostId: null, now: NOW };
+    expect(runningEfforts(input)[1]).toMatchObject({ pace: 2, budgetPressure: expect.closeTo(97.5 / 95, 6), reasoningLevel: "medium" });
+    expect(chooseTurnEffort({ ...input, providerId: "pi", model: CODEX_ASTRA.model, reasoningLevel: "low" })?.reasoningLevel).toBe("medium");
+  });
+
+  it("distinguishes early and late spending at the same historical rate", () => {
+    const choose = (used: number, left: number) => decide(reading([claudeAccount("a", [weekly(used, left)])]));
+    expect(choose(10, 154)?.reasoningLevel).toBe("medium");
+    expect(choose(80, 56)?.reasoningLevel).toBe("low");
+  });
+
+  it("reports exhaustion without dividing by zero or treating the budget as unknown", () => {
+    const usage = reading(claudeAt(2));
+    expect(decide(usage)?.reason).toContain("effort low, budget exhausted");
+    const row = runningEfforts({ usage, bands, hostId: null, now: NOW })[0];
+    expect(row).toMatchObject({ budgetPressure: "exhausted", reasoningLevel: "low" });
+    expect(effortForPressure(parseEffortBands("1=high,medium").bands, "exhausted")).toBe("medium");
+  });
 
   it.each([
     [0.5, "max"],
@@ -298,8 +321,8 @@ describe("effort", () => {
     [0.95, "high"],
     [1.1, "medium"],
     [1.7, "low"],
-  ])("gives Opus %s× overall pace effort %s", (overall, level) => {
-    const choice = atOverallPace(overall);
+  ])("gives Opus effort %s× time left vs quota left: %s", (pressure, level) => {
+    const choice = decide(reading([claudeAccount("a", [weekly(50, 84 * pressure)])]));
     expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reasoningLevel).toBe(level);
   });
@@ -315,20 +338,20 @@ describe("effort", () => {
     [1.2, "low"],
     [null, "high"],
   ])("puts %s× in the %s band", (overall, level) => {
-    expect(effortForPace(bands, overall)).toBe(level);
+    expect(effortForPressure(bands, overall)).toBe(level);
   });
 
-  it("weighs the two paces by plan for effort and falls back to Claude alone", () => {
+  it("weighs the two budgets by plan for effort and falls back to Claude alone", () => {
     const both = decide(reading(claudeAt(0.8), [codexAccount(60, codexPlus)]));
     expect(both?.model).toBe(OPUS.model);
     expect(both?.reasoningLevel).toBe("xhigh");
-    expect(both?.reason).toContain("overall pace 0.84×");
+    expect(both?.reason).toContain("budget pressure 0.86×");
     const alone = decide(reading(claudeAt(0.8)));
     expect(alone?.reasoningLevel).toBe("xhigh");
-    expect(alone?.reason).toContain("overall pace 0.80×");
+    expect(alone?.reason).toContain("budget pressure 0.83×");
   });
 
-  it("averages per-subscription paces for effort instead of provider buckets", () => {
+  it("pools time and quota per account instead of averaging provider buckets", () => {
     const claudeSubs = [
       claudeAccount("a", [fiveHour(10), weekly(30)]),
       claudeAccount("b", [fiveHour(10), weekly(30)]),
@@ -336,8 +359,8 @@ describe("effort", () => {
     ];
     const choice = decide(reading(claudeSubs, [codexAccount(70, codexPlus)]));
     expect(choice?.model).toBe(OPUS.model);
-    expect(choice?.reasoningLevel).toBe("max");
-    expect(choice?.reason).toContain("overall pace 0.63×");
+    expect(choice?.reasoningLevel).toBe("xhigh");
+    expect(choice?.reason).toContain("budget pressure 0.73×");
   });
 
   it("counts each Claude subscription by its plan, so a Max 20x weighs ten Codex Plus plans", () => {
@@ -349,27 +372,27 @@ describe("effort", () => {
     const earlyCodex = codexAccount(25, { ...codexPlus, windows: [weekly(25, 160)] });
     const choice = decide(reading(claudeSubs, [earlyCodex]));
     expect(choice?.model).toBe(OPUS.model);
-    expect(choice?.reasoningLevel).toBe("high");
+    expect(choice?.reasoningLevel).toBe("xhigh");
     expect(choice?.reason).toContain("Codex 5.25×");
-    expect(choice?.reason).toContain("overall pace 0.98×");
+    expect(choice?.reason).toContain("budget pressure 0.87×");
     const pro = decide(reading([claudeAccount("p", [fiveHour(10), weekly(20)], { weight: 1 })], [codexAccount(80, codexPlus)]));
-    expect(pro?.reason).toContain("overall pace 1.00×");
+    expect(pro?.reason).toContain("budget pressure 1.00×");
   });
 
-  it("leaves a skipped subscription out of the overall pace", () => {
+  it("leaves a skipped subscription out of the pooled budget", () => {
     const withoutCodex = decide(reading(claudeAt(0.8), [codexAccount(60)]), { machine: machineWith({ runnable: false, reason: "Pi is not available on this machine", settled: true }) });
     expect(withoutCodex?.model).toBe(OPUS.model);
     expect(withoutCodex?.reasoningLevel).toBe("xhigh");
-    expect(withoutCodex?.reason).toContain("overall pace 0.80×");
+    expect(withoutCodex?.reason).toContain("budget pressure 0.83×");
     const gated = decide(reading(claudeAt(0.8), [codexAccount(60, { windows: [fiveHour(90), weekly(60)] })]));
     expect(gated?.reasoningLevel).toBe("xhigh");
     const claudeGated = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [codexAccount(30)]));
     expect(claudeGated?.model).toBe(CODEX_ASTRA.model);
-    expect(claudeGated?.reasoningLevel).toBe("max");
-    expect(claudeGated?.reason).toContain("overall pace 0.60×");
+    expect(claudeGated?.reasoningLevel).toBe("xhigh");
+    expect(claudeGated?.reason).toContain("budget pressure 0.71×");
   });
 
-  it("uses both known paces when both subscriptions are skipped", () => {
+  it("uses both known budgets when both subscriptions are skipped", () => {
     const choice = decide(reading([claudeAccount("a", [fiveHour(10), weekly(95)])], [codexAccount(60)]), { machine: machineWith({ runnable: false, reason: "no Codex", settled: true }) });
     expect(choice?.model).toBe(OPUS.model);
     expect(choice?.reasoningLevel).toBe("low");
@@ -386,8 +409,8 @@ describe("effort", () => {
 
   it("follows the configured bands", () => {
     const custom = parseEffortBands("1.5=low,high").bands;
-    expect(effortForPace(custom, 1.4)).toBe("low");
-    expect(effortForPace(custom, 1.5)).toBe("high");
+    expect(effortForPressure(custom, 1.4)).toBe("low");
+    expect(effortForPressure(custom, 1.5)).toBe("high");
     expect(decide(reading(claudeAt(1.0)), { settings: { enabled: true, bands: custom } })?.reasoningLevel).toBe("low");
   });
 
@@ -429,13 +452,13 @@ describe("Astra on Pi", () => {
     expect(decide(reading(claudeAt(1.7), [early(89)]))?.model).toBe(CODEX_ASTRA.model);
   });
 
-  it("offers max effort, and counts its pace by plan weight for effort", () => {
+  it("offers max effort, and counts its budget by plan weight for effort", () => {
     const choice = decide(reading(claudeAt(0.6), [codexAccount(20)]));
     expect(choice).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "max" });
-    expect(choice?.reason).toContain("effort max at overall pace 0.50×");
+    expect(choice?.reason).toContain("effort max, budget pressure 0.67×");
     const busier = decide(reading(claudeAt(1.4), [codexAccount(45)]));
     expect(busier).toMatchObject({ providerId: CODEX_ASTRA.providerId, model: CODEX_ASTRA.model, reasoningLevel: "medium" });
-    expect(busier?.reason).toContain("overall pace 1.15×");
+    expect(busier?.reason).toContain("budget pressure 1.18×");
   });
 
   it("never starts a thread at ultra or persistent, which bb cannot delegate for", () => {
@@ -443,7 +466,7 @@ describe("Astra on Pi", () => {
       const choice = decide(reading(claudeAt(1.0), [codexAccount(20)]), { request: { origin: "cli", requested: { providerId: null, model: null, reasoningLevel: level }, sources: { providerId: null, model: null, reasoningLevel: "explicit" } } });
       expect(choice?.model).toBe(CODEX_ASTRA.model);
       expect(choice?.reasoningLevel).toBe("xhigh");
-      expect(choice?.reason).toContain("effort xhigh at overall pace 0.70×");
+      expect(choice?.reason).toContain("effort xhigh, budget pressure 0.77×");
     }
   });
 });
@@ -459,12 +482,12 @@ describe("effort on a running thread", () => {
     ["Claude", claudeThread, "max"],
     ["Codex", codexThread, "low"],
     ["Astra on Pi", { providerId: "pi", model: "openai-codex/gpt-6.3-astra" }, "low"],
-  ])("follows %s's own pace, not the overall one", (_name, thread, level) => {
+  ])("follows %s's own budget, not the overall one", (_name, thread, level) => {
     expect(turn(apart, thread)?.reasoningLevel).toBe(level);
   });
 
-  it("says which pace set the effort", () => {
-    expect(turn(apart, codexThread)).toEqual({ reasoningLevel: "low", reason: "Codex weekly pace 1.33×: effort low" });
+  it("says which budget set the effort", () => {
+    expect(turn(apart, codexThread)).toEqual({ reasoningLevel: "low", reason: "Codex budget pressure 1.49×: effort low" });
   });
 
   it("covers an older model of the same subscription", () => {
@@ -501,23 +524,23 @@ describe("effort on a running thread", () => {
     ["a window that just reset", reading([claudeAccount("a", [weekly(0, 167.9)])])],
   ])("keeps the effort with %s", (_name, usage) => {
     expect(turn(usage, claudeThread)).toBeNull();
-    expect(runningEfforts({ usage, bands, hostId: null, now: NOW })[0]).toEqual({ subscription: "Claude", pace: null, reasoningLevel: null });
+    expect(runningEfforts({ usage, bands, hostId: null, now: NOW })[0]).toEqual({ subscription: "Claude", pace: null, budgetPressure: null, reasoningLevel: null });
   });
 
   it("leaves a just-reset account out of its subscription's pace", () => {
     const usage = reading([claudeAccount("fresh", [weekly(0, 167.9)]), claudeAccount("mid", [weekly(55)])]);
-    expect(turn(usage, claudeThread)).toMatchObject({ reasoningLevel: "medium", reason: "Claude weekly pace 1.10×: effort medium" });
+    expect(turn(usage, claudeThread)).toMatchObject({ reasoningLevel: "medium", reason: "Claude budget pressure 1.11×: effort medium" });
   });
 
-  it("follows the pace of a subscription too spent for new threads", () => {
+  it("follows the budget of a subscription too spent for new threads", () => {
     const spent = reading([claudeAccount("a", [fiveHour(99), weekly(95)])]);
     expect(turn(spent, claudeThread)?.reasoningLevel).toBe("low");
   });
 
   it("lists what each subscription's threads get", () => {
     expect(runningEfforts({ usage: reading(claudeAt(0.5), [codexAccount(45)]), bands, hostId: null, now: NOW })).toEqual([
-      { subscription: "Claude", pace: 0.5, reasoningLevel: "max" },
-      { subscription: "Codex", pace: 0.9, reasoningLevel: "high" },
+      { subscription: "Claude", pace: 0.5, budgetPressure: 50 / 75, reasoningLevel: "max" },
+      { subscription: "Codex", pace: 0.9, budgetPressure: 50 / 55, reasoningLevel: "high" },
     ]);
   });
 });
