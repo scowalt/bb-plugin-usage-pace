@@ -223,7 +223,7 @@ Before a message starts a new turn on a thread that already exists, bb asks Auto
 - **Which budget.** Only the thread's own subscription on its machine counts. Autopilot pools its accounts using the plan weights and bands above.
 - **Which models.** `pi` on any `claude-bridge/` model is Claude, and Pi on `openai-codex/` follows the Codex subscription. Existing native Codex threads still follow Codex usage. So a thread on last month's model still follows. Anything else keeps its effort.
 - **What a change costs.** Claude and Codex keep the conversation cached when the effort changes: 99.9% of it on Opus 5.6 and 95% on Astra, measured in bb on 2026-12-23.
-- **When it keeps the effort.** The budget is unknown or the reading is stale. It never falls back to `high`, as a new thread would. A weekly window that just reset has a known budget, so the thread leaves last week's effort on its next turn, even while the card says it is too early to judge pace.
+- **When it keeps the effort.** The budget is unknown or the reading is stale. It never falls back to `high`, as a new thread would. A weekly window that just reset has a known budget, so the thread leaves last week's effort on its next turn after Usage Pace reads the new week, even while the card says it is too early to judge pace.
 
 A skip at 90% weekly or 85% on the 5-hour window applies to new threads only; a running thread at that point follows its remaining budget. bb ignores a level the thread's agent does not list, and the turn runs as it would have.
 
