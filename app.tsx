@@ -474,11 +474,11 @@ export function UsageStrip() {
         title={top ? `${account}: ${percent} of the ${top.period} quota used, the highest current reading.` : undefined}
         className="flex min-h-9 w-full min-w-0 items-center gap-1 px-1.5 py-1.5 text-left hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11"
       >
-        <Icon name="Zap" className="hidden size-3.5 shrink-0 @[280px]:block" aria-hidden />
-        <span className="flex min-w-0 flex-1 flex-col @[248px]:flex-row @[248px]:gap-1.5">
+        <Icon name="Zap" className="hidden size-3.5 shrink-0 @[24em]:block" aria-hidden />
+        <span className="flex min-w-0 flex-1 flex-col @[21em]:flex-row @[21em]:gap-1.5">
           <span className="shrink-0">Usage pace</span>{" "}
           <span
-            className="flex min-w-0 gap-1 tabular-nums @[248px]:ml-auto"
+            className="flex min-w-0 gap-1 tabular-nums @[21em]:ml-auto"
             style={{ color: top && toneForUsed(top.usedPercent) !== "ok" ? toneColor("warning") : "var(--muted-foreground)" }}
           >
             {top ? (
