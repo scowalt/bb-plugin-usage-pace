@@ -186,7 +186,7 @@ Usage Pace can pick the model and effort of every new thread, so nobody picks a 
 
 It needs a bb that has the new-thread chooser (`bb.providers.experimental_chooseNewThreadExecution`). Adjusting [later turns](#effort-on-running-threads) also needs the turn chooser (`bb.providers.experimental_chooseTurnReasoningLevel`). A bb can have one and not the other; `bb usage-pace autopilot` says what each does. bb allows one plugin per chooser, so another plugin's chooser makes Usage Pace log a warning and carry on.
 
-**Which threads.** Threads made in the composer, and threads made by the CLI, an agent or a plugin that name no provider and no model. In the composer, autopilot picks while the Auto switch is on. With Auto off, the thread keeps the provider and model the picker shows, changed or not (bb sends them as `explicit` since scowalt/bb#20), and a plugin's embedded composer keeps the model it named. A spawn that names a provider or a model keeps it. Follow-up messages and forks keep their thread's model. The effort of later turns can change, [as below](#effort-on-running-threads), but a fork keeps the effort it copied from its source.
+**Which threads.** Threads made in the composer, and threads made by the CLI, an agent or a plugin that name no provider and no model. In the composer, autopilot picks while the Auto switch is on. With Auto off, the thread keeps the provider and model the picker shows, changed or not (bb sends them as `explicit` since scowalt/bb#20), and a plugin's embedded composer keeps the model it named. A spawn that names a provider or a model keeps it, and a [subagent](#effort-on-subagents) that names only its model still gets an automatic effort. Follow-up messages and forks keep their thread's model. The effort of later turns can change, [as below](#effort-on-running-threads), but a fork keeps the effort it copied from its source.
 
 **Which model.** The one with the lowest weekly pace wins, so each subscription uses its quota at about the same rate. Pace is the share of the week's quota used divided by the share of the week that has passed.
 
@@ -224,6 +224,12 @@ Before a message starts a new turn on a thread that already exists, bb asks Auto
 - **Which models.** `pi` on any `claude-bridge/` model is Claude, and Pi on `openai-codex/` follows the Codex subscription. Existing native Codex threads still follow Codex usage. So a thread on last month's model still follows. Anything else keeps its effort.
 - **What a change costs.** Claude and Codex keep the conversation cached when the effort changes: 99.9% of it on Opus 5.6 and 95% on Astra, measured in bb on 2026-12-23.
 - **When it keeps the effort.** The budget is unknown or the reading is stale. It never falls back to `high`, as a new thread would. A weekly window that just reset has a known budget, so the thread leaves last week's effort on its next turn after Usage Pace reads the new week, even while the card says it is too early to judge pace.
+
+### Effort on subagents
+
+A subagent is a thread with a parent. When one is spawned with a Claude or Codex model on Pi and no effort, Autopilot keeps that model and sets the effort from the model's own subscription, then adjusts it before each later turn. An unknown budget starts it at `high`. Autopilot never gives a subagent more than `xhigh`. A spawn that names an effort keeps it.
+
+`bb usage-pace autopilot --json` lists the model prefixes this covers as `subagentEffortModels`. It is empty when Autopilot is off or bb lacks either chooser. A tool that starts subagents can check it before it leaves the effort out.
 
 A skip at 90% weekly or 85% on the 5-hour window applies to new threads only; a running thread at that point follows its remaining budget. bb ignores a level the thread's agent does not list, and the turn runs as it would have.
 

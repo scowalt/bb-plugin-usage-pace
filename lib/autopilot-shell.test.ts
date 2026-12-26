@@ -18,10 +18,10 @@ const codex = makeAccount({
 const usage: UsageReading = { accounts: [claude, codex], fetchedAt: new Date(NOW).toISOString() };
 
 const noSources = { providerId: null, model: null, reasoningLevel: null };
-const appRequest = { origin: "app", hostId: "mac", requested: { providerId: null, model: null, reasoningLevel: null }, sources: noSources };
+const appRequest = { origin: "app", hostId: "mac", parentThreadId: null, requested: { providerId: null, model: null, reasoningLevel: null }, sources: noSources };
 const listsAstra = { modelLoadError: null, models: [{ model: CODEX_ASTRA.model }] };
 
-function setup(overrides: { models?: () => Promise<unknown>; list?: () => Promise<unknown>; readUsage?: () => Promise<UsageReading | null>; enabled?: boolean } = {}) {
+function setup(overrides: { models?: () => Promise<unknown>; list?: () => Promise<unknown>; readUsage?: () => Promise<UsageReading | null>; enabled?: boolean; thread?: () => Promise<{ parentThreadId: string | null }> } = {}) {
   const clock = { now: NOW };
   const piModels = vi.fn(overrides.models ?? (async () => listsAstra));
   const bb = {
@@ -31,6 +31,7 @@ function setup(overrides: { models?: () => Promise<unknown>; list?: () => Promis
         list: vi.fn(overrides.list ?? (async () => [{ id: CODEX_ASTRA.providerId, available: true }])),
         models: piModels,
       },
+      threads: { get: vi.fn(overrides.thread ?? (async () => ({ parentThreadId: null }))) },
       system: { config: vi.fn(async () => ({ primaryHostId: "server" })) },
     },
   };
@@ -172,5 +173,20 @@ describe("the autopilot shell on a running thread", () => {
     const pending = slow.autopilot.chooseTurn(turn);
     await vi.advanceTimersByTimeAsync(COLD_WAIT_MS);
     expect(await pending).toBeNull();
+  });
+
+  it("caps a subagent at xhigh, asks bb for the parent only near the cap, and caps when bb cannot say", async () => {
+    const idle = { ...claude, windows: claude.windows.map(window => ({ ...window, usedPercent: 1 })) };
+    const readUsage = async () => ({ ...usage, accounts: [idle, codex] });
+    const child = setup({ readUsage, thread: async () => ({ parentThreadId: "thr_parent" }) });
+    expect((await child.autopilot.chooseTurn(turn))?.reasoningLevel).toBe("xhigh");
+    const top = setup({ readUsage });
+    expect((await top.autopilot.chooseTurn(turn))?.reasoningLevel).toBe("max");
+    const failing = setup({ readUsage, thread: async () => { throw new Error("thread gone"); } });
+    expect((await failing.autopilot.chooseTurn(turn))?.reasoningLevel).toBe("xhigh");
+    expect(failing.bb.log.warn).toHaveBeenCalledWith(expect.stringContaining("thread gone"));
+    const busy = setup();
+    await busy.autopilot.chooseTurn(turn);
+    expect(busy.bb.sdk.threads.get).not.toHaveBeenCalled();
   });
 });

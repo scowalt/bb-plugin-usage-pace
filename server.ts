@@ -1,7 +1,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { registerAntigravityProvider } from "./lib/antigravity-provider";
-import { DEFAULT_BANDS_TEXT, describeBudget, parseEffortBands, type EffortBands, type RunningEffort, type UsageReading } from "./lib/autopilot";
+import { DEFAULT_BANDS_TEXT, SUBAGENT_EFFORT_MODELS, describeBudget, parseEffortBands, type EffortBands, type RunningEffort, type UsageReading } from "./lib/autopilot";
 import { createAutopilot } from "./lib/autopilot-shell";
 import { hasNewThreadSeam, registerNewThreadChooser } from "./lib/new-thread-seam";
 import { hasTurnEffortSeam, registerTurnEffortChooser } from "./lib/turn-effort-seam";
@@ -330,9 +330,10 @@ export default async function plugin(bb: BbPluginApi) {
       if (resolved.kind === "error") return { exitCode: 1, stderr: resolved.message };
       hostId = resolved.hostId;
     }
-    const choice = await autopilot.choose({ origin: "cli", hostId, requested: { providerId: null, model: null, reasoningLevel: null }, sources: { providerId: null, model: null, reasoningLevel: null } });
+    const choice = await autopilot.choose({ origin: "cli", hostId, parentThreadId: null, requested: { providerId: null, model: null, reasoningLevel: null }, sources: { providerId: null, model: null, reasoningLevel: null } });
     const running = { active: turns.active && autopilotEnabled, efforts: choice === null ? [] : await autopilot.running(hostId) };
-    if (json) return { exitCode: 0, stdout: JSON.stringify({ enabled: autopilotEnabled, active: newThreads.active, hostId, choice, running }) };
+    const subagentEffortModels = newThreads.active && running.active ? SUBAGENT_EFFORT_MODELS : [];
+    if (json) return { exitCode: 0, stdout: JSON.stringify({ enabled: autopilotEnabled, active: newThreads.active, hostId, choice, running, subagentEffortModels }) };
     if (choice === null) return { exitCode: 0, stdout: "Autopilot is off. New threads get the model they name, or bb's usual default.\nRunning threads keep their effort." };
     return {
       exitCode: 0,

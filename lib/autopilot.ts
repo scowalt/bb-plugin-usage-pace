@@ -39,6 +39,7 @@ export const FIVE_HOUR_LIMIT_PERCENT = 85;
 export const WEEKLY_LIMIT_PERCENT = 90;
 export const TIE_PACE = 0.02;
 export const UNKNOWN_EFFORT: Effort = "high";
+export const SUBAGENT_TOP_EFFORT: Effort = "xhigh";
 export const DEFAULT_BANDS_TEXT = "0.7=max,0.9=xhigh,1.0=high,1.2=medium,low";
 
 const CLAUDE_USAGE_ID = "claude-code";
@@ -49,7 +50,7 @@ export interface EffortBands {
   rest: Effort;
 }
 
-const isEffort = (value: string): value is Effort => (EFFORTS as readonly string[]).includes(value);
+export const isEffort = (value: string): value is Effort => (EFFORTS as readonly string[]).includes(value);
 
 function parseBands(text: string): EffortBands | string {
   const entries = text.split(",").map(entry => entry.trim()).filter(entry => entry !== "");
@@ -91,6 +92,10 @@ export function effortForPressure(bands: EffortBands, pressure: BudgetPressure):
 export function describeBudget(pressure: BudgetPressure): string {
   if (pressure === null) return "budget unknown";
   return pressure === "exhausted" ? "budget exhausted" : `budget pressure ${times(pressure)}`;
+}
+
+export function capSubagentEffort(wanted: Effort): Effort {
+  return EFFORTS.indexOf(wanted) > EFFORTS.indexOf(SUBAGENT_TOP_EFFORT) ? SUBAGENT_TOP_EFFORT : wanted;
 }
 
 export function clampEffort(model: AutopilotModel, wanted: Effort): Effort {
@@ -136,7 +141,7 @@ export interface AutopilotSettings {
   bands: EffortBands;
 }
 
-export type AutopilotRequest = Pick<NewThreadExecutionRequest, "origin" | "requested" | "sources">;
+export type AutopilotRequest = Pick<NewThreadExecutionRequest, "origin" | "requested" | "sources" | "parentThreadId">;
 
 export type MachineCheck = ReadonlyMap<string, Runnability>;
 
@@ -156,7 +161,7 @@ export interface AutopilotChoice {
   reason: string;
 }
 
-export function autopilotApplies(settings: Pick<AutopilotSettings, "enabled">, request: AutopilotRequest): boolean {
+export function autopilotApplies(settings: Pick<AutopilotSettings, "enabled">, request: Omit<AutopilotRequest, "parentThreadId">): boolean {
   if (!settings.enabled) return false;
   if (request.origin === "app") return request.sources.providerId !== "explicit" && request.sources.model !== "explicit";
   return request.requested.providerId === null && request.requested.model === null;
@@ -272,6 +277,15 @@ const SUBSCRIPTIONS = [
   { model: CODEX_ASTRA, modelPrefix: "openai-codex/", usageId: CODEX_USAGE_ID },
 ] as const satisfies readonly Subscription[];
 
+export const SUBAGENT_EFFORT_MODELS = SUBSCRIPTIONS.map(subscription => subscription.modelPrefix);
+
+function subscriptionFor(providerId: string, model: string): Subscription | undefined {
+  return SUBSCRIPTIONS.find(candidate =>
+    providerId === CODEX_USAGE_ID
+      ? candidate.usageId === CODEX_USAGE_ID
+      : candidate.model.providerId === providerId && model.startsWith(candidate.modelPrefix));
+}
+
 interface Candidate {
   model: AutopilotModel;
   standing: Standing;
@@ -339,7 +353,8 @@ export function chooseExecution(input: AutopilotInput): AutopilotChoice | null {
   const named = request.origin === "app" ? null : namedEffort(request.requested.reasoningLevel);
   const eligible = all.filter(candidate => candidate.skipped === null);
   const pressure = budgetPressure((eligible.length > 0 ? eligible : all).flatMap(candidate => candidate.standing.subPaces));
-  const wanted = named ?? effortForPressure(settings.bands, pressure);
+  const automatic = effortForPressure(settings.bands, pressure);
+  const wanted = named ?? (request.parentThreadId === null ? automatic : capSubagentEffort(automatic));
   const level = clampEffort(model, wanted);
   const clamp = level === wanted ? "" : ` (${wanted} is not offered)`;
   const effort = named !== null
@@ -383,15 +398,34 @@ export function runningEfforts(input: RunningInput): RunningEffort[] {
   return SUBSCRIPTIONS.map(subscription => runningEffort(subscription, input));
 }
 
-export type RunningTurn = Pick<TurnReasoningLevelRequest, "providerId" | "model" | "reasoningLevel">;
+export function subagentKeepsModel(settings: Pick<AutopilotSettings, "enabled">, request: AutopilotRequest): boolean {
+  const { providerId, model, reasoningLevel } = request.requested;
+  return settings.enabled
+    && request.origin !== "app"
+    && request.parentThreadId !== null
+    && providerId !== null
+    && model !== null
+    && reasoningLevel === null
+    && subscriptionFor(providerId, model) !== undefined;
+}
+
+export function chooseSubagentEffort(input: RunningInput & { settings: AutopilotSettings; request: AutopilotRequest }): AutopilotChoice | null {
+  const { providerId, model } = input.request.requested;
+  if (!subagentKeepsModel(input.settings, input.request) || providerId === null || model === null) return null;
+  const subscription = subscriptionFor(providerId, model)!;
+  const { budgetPressure: pressure, reasoningLevel } = runningEffort(subscription, input);
+  const level = capSubagentEffort(reasoningLevel ?? UNKNOWN_EFFORT);
+  return { providerId, model, reasoningLevel: level, reason: `Subagent keeps ${model}; effort ${level}, ${subscription.model.subscription} ${describeBudget(pressure)}` };
+}
+
+export type RunningTurn = Pick<TurnReasoningLevelRequest, "providerId" | "model" | "reasoningLevel"> & { subagent?: boolean };
 
 export function chooseTurnEffort(input: RunningInput & RunningTurn): TurnReasoningLevelChoice | null {
-  const subscription = SUBSCRIPTIONS.find(candidate =>
-    input.providerId === CODEX_USAGE_ID
-      ? candidate.usageId === CODEX_USAGE_ID
-      : candidate.model.providerId === input.providerId && input.model.startsWith(candidate.modelPrefix));
+  const subscription = subscriptionFor(input.providerId, input.model);
   if (!subscription) return null;
-  const { budgetPressure, reasoningLevel } = runningEffort(subscription, input);
-  if (reasoningLevel === null || reasoningLevel === input.reasoningLevel) return null;
+  const { budgetPressure, reasoningLevel: automatic } = runningEffort(subscription, input);
+  if (automatic === null) return null;
+  const reasoningLevel = input.subagent ? capSubagentEffort(automatic) : automatic;
+  if (reasoningLevel === input.reasoningLevel) return null;
   return { reasoningLevel, reason: `${subscription.model.subscription} ${describeBudget(budgetPressure)}: effort ${reasoningLevel}` };
 }

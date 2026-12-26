@@ -1,5 +1,5 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { CHECKED_MODELS, autopilotApplies, chooseExecution, chooseTurnEffort, runnability, runningEfforts, type AutopilotRequest, type AutopilotSettings, type MachineCheck, type ModelCatalog, type RunningEffort, type UsageReading } from "./autopilot";
+import { CHECKED_MODELS, autopilotApplies, capSubagentEffort, chooseExecution, chooseSubagentEffort, chooseTurnEffort, isEffort, runnability, runningEfforts, subagentKeepsModel, type AutopilotRequest, type AutopilotSettings, type MachineCheck, type ModelCatalog, type RunningEffort, type UsageReading } from "./autopilot";
 import type { NewThreadExecutionChoice } from "./new-thread-seam";
 import type { TurnReasoningLevelChoice, TurnReasoningLevelRequest } from "./turn-effort-seam";
 
@@ -20,7 +20,7 @@ export interface AutopilotDeps {
 }
 
 export interface Autopilot {
-  choose(request: Pick<AutopilotRequest, "origin" | "requested" | "sources"> & { hostId: string | null }): Promise<NewThreadExecutionChoice | null>;
+  choose(request: Pick<AutopilotRequest, "origin" | "requested" | "sources" | "parentThreadId"> & { hostId: string | null }): Promise<NewThreadExecutionChoice | null>;
   chooseTurn(turn: TurnReasoningLevelRequest): Promise<TurnReasoningLevelChoice | null>;
   running(hostId: string | null): Promise<RunningEffort[]>;
   warm(): void;
@@ -121,11 +121,23 @@ export function createAutopilot(deps: AutopilotDeps): Autopilot {
     return (await within(COLD_WAIT_MS, reading)) ?? null;
   }
 
+  async function isSubagent(threadId: string): Promise<boolean> {
+    const thread = await within(COLD_WAIT_MS, bb.sdk.threads.get({ threadId, signal }).catch((error: unknown) => {
+      bb.log.warn(`autopilot could not read thread ${threadId}, so it caps its effort as a subagent's: ${messageOf(error)}`);
+      return undefined;
+    }));
+    return thread === undefined || thread.parentThreadId !== null;
+  }
+
   return {
     async chooseTurn(turn) {
       const settings = deps.settings();
       if (!settings.enabled || turn.source !== "chooser") return null;
-      return chooseTurnEffort({ ...turn, usage: await usageSoon(), bands: settings.bands, now: now() });
+      const input = { ...turn, usage: await usageSoon(), bands: settings.bands, now: now() };
+      const choice = chooseTurnEffort(input);
+      const level = choice?.reasoningLevel ?? turn.reasoningLevel;
+      if (!isEffort(level) || capSubagentEffort(level) === level) return choice;
+      return chooseTurnEffort({ ...input, subagent: await isSubagent(turn.threadId) });
     },
     async running(requested) {
       const [usage, hostId] = await Promise.all([usageSoon(), within(COLD_WAIT_MS, resolveHost(requested))]);
@@ -133,6 +145,10 @@ export function createAutopilot(deps: AutopilotDeps): Autopilot {
     },
     async choose(request) {
       const settings = deps.settings();
+      if (subagentKeepsModel(settings, request)) {
+        const [usage, hostId] = await Promise.all([usageSoon(), within(COLD_WAIT_MS, resolveHost(request.hostId))]);
+        return chooseSubagentEffort({ usage, hostId: hostId ?? request.hostId, bands: settings.bands, settings, request, now: now() });
+      }
       if (!autopilotApplies(settings, request)) return null;
       const [usage, machine] = await Promise.all([usageSoon(), within(COLD_WAIT_MS, onMachine(request.hostId))]);
       return chooseExecution({

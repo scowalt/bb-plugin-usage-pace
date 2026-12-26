@@ -82,6 +82,7 @@ async function setup(options: SetupOptions = {}) {
   const { bb, harness } = createFakePluginHost({
     pluginId: "usage-pace", settings: { grokUsage: false, ...options.settings },
     sdk: {
+      threads: { get: async ({ threadId }: { threadId: string }) => ({ id: threadId, parentThreadId: threadId === "thr_child" ? "thr_1" : null }) },
       hosts: { list: async () => options.hosts ?? [server] },
       providers: {
         list: async () => [{ id: "usage-pace-antigravity", available: true }, { id: "acp-antigravity", available: true }, { id: "pi", available: true }],
@@ -228,6 +229,24 @@ describe("autopilot choices", () => {
 
 describe("autopilot on running threads", () => {
   const apart = { "claude-code": 1.66, codex: 73.63 };
+
+  it("gives a subagent that names only its model that subscription's effort, capped at xhigh on every turn", async () => {
+    const { choose, chooseTurn } = await setup({ used: apart });
+    const spawn = (model: string, reasoningLevel: string | null = null) => choose(request({ origin: "cli", parentThreadId: "thr_1", requested: { providerId: "pi", model, reasoningLevel }, sources: { providerId: "explicit", model: "explicit", reasoningLevel: reasoningLevel && "explicit" } }));
+    expect(await spawn("openai-codex/gpt-6.3-astra")).toMatchObject({ providerId: "pi", model: "openai-codex/gpt-6.3-astra", reasoningLevel: "low" });
+    expect(await spawn("claude-bridge/claude-sonnet-5-6")).toMatchObject({ model: "claude-bridge/claude-sonnet-5-6", reasoningLevel: "xhigh" });
+    expect(await spawn("openai-codex/gpt-6.3-astra", "xhigh")).toBeNull();
+    expect((await chooseTurn(runningTurn({ threadId: "thr_child" })))?.reasoningLevel).toBe("xhigh");
+    expect((await chooseTurn(runningTurn()))?.reasoningLevel).toBe("max");
+  });
+
+  it("lists the subagent models it covers only while both choosers work", async () => {
+    const covered = async (options: SetupOptions) => JSON.parse((await (await setup(options)).harness.behavior.runCli(["autopilot", "--json"])).stdout ?? "").subagentEffortModels;
+    expect(await covered({})).toEqual(["claude-bridge/", "openai-codex/"]);
+    expect(await covered({ seam: false })).toEqual([]);
+    expect(await covered({ turnSeam: false })).toEqual([]);
+    expect(await covered({ settings: { autopilot: false } })).toEqual([]);
+  });
 
   it("adjusts a thread whose effort its chooser picked, from that thread's own subscription", async () => {
     const { chooseTurn } = await setup({ used: apart });
