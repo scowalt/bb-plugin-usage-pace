@@ -169,19 +169,92 @@ it("refreshes once when a reset passes even while the disclosure is closed", asy
   expect(open).toHaveBeenCalledTimes(1);
 });
 
-it("reads saved resets only while the actual disclosure or dialog is open", async () => {
+const row = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+const details = (host: HTMLElement) => host.querySelector('[aria-label="BB usage limits"]');
+const press = (host: HTMLElement) => act(async () => { row(host).click(); });
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
+const pressBesideRow = (host: HTMLElement) => act(async () => { document.getElementById(row(host).getAttribute("aria-controls")!)!.click(); });
+
+async function mountDisclosure() {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const Component = disclosures[0]!.component;
+  const render = () => act(async () => { root.render(<Component dismiss={() => {}} />); });
+  await render();
+  return { host, root, render };
+}
+
+it("shows one row until it is pressed, and pressing again returns to that row", async () => {
+  accounts = [{ ...account, windows: [{ ...account.windows[0]!, usedPercent: 20, resetsAt: new Date(NOW + 2 * 3_600_000).toISOString() }] }];
+  await start();
+  const { host } = await mountDisclosure();
+  expect(host.querySelectorAll("button")).toHaveLength(1);
+  expect(row(host).textContent).toBe("Usage pace Claude Code 20% 5-hour");
+  expect(row(host).getAttribute("aria-expanded")).toBe("false");
+  expect(details(host)).toBeNull();
+
+  await press(host);
+  await settle();
+  expect(row(host).getAttribute("aria-expanded")).toBe("true");
+  expect(document.getElementById(row(host).getAttribute("aria-controls")!)!.contains(details(host))).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+  expect(details(host)).not.toBeNull();
+
+  await press(host);
+  expect(details(host)).toBeNull();
+  expect(host.querySelectorAll("button")).toHaveLength(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); window.dispatchEvent(new Event("focus")); });
+  expect(row(host).getAttribute("aria-expanded")).toBe("false");
+  expect(details(host)).toBeNull();
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+it("treats a second press while the card is still moving as a press on the row", async () => {
+  await start();
+  const { host } = await mountDisclosure();
+  await press(host);
+  await pressBesideRow(host);
+  expect(row(host).getAttribute("aria-expanded")).toBe("false");
+
+  await press(host);
+  await settle();
+  await pressBesideRow(host);
+  expect(row(host).getAttribute("aria-expanded")).toBe("true");
+
+  await act(async () => { row(host).parentElement!.click(); });
+  expect(row(host).getAttribute("aria-expanded")).toBe("false");
+});
+
+it("shows the reason in the row and the details when usage cannot be loaded", async () => {
+  const respond = requests.getMockImplementation()!;
+  requests.mockImplementation(async (url: string) => url.endsWith("/getUsage")
+    ? new Response(JSON.stringify({ ok: false, error: "Offline" }), { status: 500 }) : respond(url));
+  await start();
+  const { host } = await mountDisclosure();
+  expect(row(host).textContent).toBe("Usage pace Usage unavailable");
+  await press(host);
+  expect(details(host)!.textContent).toBe("Usage unavailable");
+});
+
+it("reads saved resets only while the details or dialog are open", async () => {
   accounts = [{ ...account, windows: [{ ...account.windows[0]!, usedPercent: 20, resetsAt: new Date(NOW + 2 * 3_600_000).toISOString() }] }];
   await start();
   expect(sdk.rpc).not.toHaveBeenCalled();
-  const host = document.createElement("div");
-  document.body.append(host);
-  const stripRoot = createRoot(host);
-  roots.push(stripRoot);
-  const Component = disclosures[0]!.component;
-  await act(async () => { stripRoot.render(<Component dismiss={() => {}} />); });
+  const { host, root: stripRoot, render } = await mountDisclosure();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+  expect(sdk.rpc).not.toHaveBeenCalled();
+  await press(host);
   expect(sdk.rpc).toHaveBeenCalledExactlyOnceWith("getBankedResets", { hostId: "test-host", providerId: "claude-code", force: false });
   expect(host.querySelector('[aria-label="BB usage limits"]')).not.toBeNull();
   expect(host.textContent).toContain("↺2");
+  sdk.rpc.mockClear();
+  await press(host);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+  expect(sdk.rpc).not.toHaveBeenCalled();
+  await press(host);
+  expect(sdk.rpc).toHaveBeenCalledTimes(1);
   sdk.rpc.mockClear();
   await act(async () => { stripRoot.render(null); });
   await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
@@ -194,7 +267,10 @@ it("reads saved resets only while the actual disclosure or dialog is open", asyn
   await act(async () => { store.setOverlayOpen(false); });
   await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
   expect(sdk.rpc).not.toHaveBeenCalled();
-  await act(async () => { stripRoot.render(<Component dismiss={() => {}} />); });
+  await render();
+  expect(details(host)).toBeNull();
+  expect(sdk.rpc).not.toHaveBeenCalled();
+  await press(host);
   expect(sdk.rpc).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledTimes(1);
 });

@@ -30,7 +30,8 @@ Provider usage card.
   tab. You can dismiss the message until the failure changes.
 - **Fewer tabs.** bb lists some providers, such as Cursor, on every
   machine. A setting hides the tabs you do not use.
-- **Pace-first compact footer.** Each account shows weekly/session pace on
+- **Pace-first compact footer.** One row names the fullest current quota
+  window. Select it to show each account's weekly/session pace on
   separate compact lines, such as “W 0.5× pace · 11% used.” 1.0× is even pace;
   lower means less quota used than even spending since window start, not an
   exact agent-count recommendation. Used quota stays secondary. All windows,
