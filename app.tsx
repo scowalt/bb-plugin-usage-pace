@@ -51,6 +51,7 @@ import { supportsBankedResets } from "./lib/banked-resets-contract";
 import { BankedResetsProvider, useRefreshBankedResets, type BankedResetTarget } from "./hooks/use-banked-resets";
 
 const REFRESH_MS = 5 * 60_000;
+const CARD_SETTLE_MS = 300;
 
 function mountUsageRefresh({ signal }: { signal: AbortSignal }) {
   let timer: number | null = null;
@@ -454,7 +455,13 @@ export function UsageStrip() {
   const state = useUsage();
   useMinuteTick();
   const [expanded, setExpanded] = useState(false);
+  const [settling, setSettling] = useState(false);
   const detailsId = useId();
+  useEffect(() => {
+    if (!settling) return;
+    const id = window.setTimeout(() => setSettling(false), CARD_SETTLE_MS);
+    return () => window.clearTimeout(id);
+  }, [settling]);
   if (state.data?.showStrip === false) return null;
   const rows = compactUsageRows(state, Date.now());
   const top = mostUsedWindow(rows);
@@ -462,31 +469,34 @@ export function UsageStrip() {
   const percent = top ? `${Math.round(top.usedPercent)}%` : null;
   const account = top ? [top.provider.displayName, distinctAccountLabel(top.provider)].filter(Boolean).join(" · ") : null;
   return (
-    <div data-bb-plugin={PLUGIN_ID} className="@container flex min-w-0 flex-col text-xs text-sidebar-foreground">
+    <div data-bb-plugin={PLUGIN_ID} onClick={settling ? () => { setExpanded(false); setSettling(false); } : undefined} className="@container flex min-w-0 flex-col text-xs text-sidebar-foreground">
       <div id={detailsId}>
-        {expanded ? <div ref={setStripHost} className="max-h-[min(17rem,calc(50svh-3rem))] min-w-0 overflow-y-auto border-b border-sidebar-border" /> : null}
+        {expanded ? <div ref={setStripHost} className={cn("max-h-[min(17rem,calc(50svh-3rem))] min-w-0 overflow-y-auto border-b border-sidebar-border", settling && "pointer-events-none")} /> : null}
       </div>
       <button
         type="button"
-        onClick={() => setExpanded(open => !open)}
+        onClick={() => {
+          setExpanded(!expanded);
+          setSettling(!expanded);
+        }}
         aria-expanded={expanded}
         aria-controls={detailsId}
         title={top ? `${account}: ${percent} of the ${top.period} quota used, the highest current reading.` : undefined}
         className="flex min-h-9 w-full min-w-0 items-center gap-1 px-1.5 py-1.5 text-left hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11"
       >
         <Icon name="Zap" className="hidden size-3.5 shrink-0 @[24em]:block" aria-hidden />
-        <span className="flex min-w-0 flex-1 flex-col @[21em]:flex-row @[21em]:gap-1.5">
-          <span className="shrink-0">Usage pace</span>{" "}
+        <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-1.5">
+          <span>Usage pace</span>{" "}
           <span
-            className="flex min-w-0 gap-1 tabular-nums @[21em]:ml-auto"
-            style={{ color: top && toneForUsed(top.usedPercent) !== "ok" ? toneColor("warning") : "var(--muted-foreground)" }}
+            className="flex min-w-0 flex-wrap gap-x-1 tabular-nums wrap-anywhere"
+            style={{ color: top?.warns ? toneColor("warning") : "var(--muted-foreground)" }}
           >
             {top ? (
               <>
-                <span className="truncate">{top.provider.displayName}</span>{" "}
-                <span className="shrink-0">{percent} {top.period}</span>
+                <span>{top.provider.displayName}</span>{" "}
+                <span>{percent} {top.period}</span>
               </>
-            ) : <span className="truncate">{unavailable}</span>}
+            ) : <span>{unavailable}</span>}
           </span>
         </span>
         <Icon name="ChevronDown" className={cn("size-3.5 shrink-0 text-muted-foreground", !expanded && "rotate-180")} aria-hidden />

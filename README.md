@@ -43,7 +43,7 @@ The card is one row until you select it:
 ⚡ Usage pace              OpenCode 96% monthly ⌃
 ```
 
-The row names the current quota window with the highest used percentage, across every account and window of the card, including windows the details don't list. Stale readings and passed resets are left out. It shows `Usage unknown` when no reading is current, and the figure turns amber from 80%. Select the row to show the details above it, and select it again to return to one row. In a narrow sidebar the figure sits on a second line under `Usage pace`. In the details, each provider account leads with pace, with one compact line per displayed quota window (provider icons represented by letters here):
+The row names the current quota window with the highest used percentage, across every account and window of the card, including windows the details don't list. Stale readings and passed resets are left out. It shows `Usage unknown` when no reading is current, and the figure turns amber when that window has the warning the details show for it: near its limit (80% used) or projected to pass 85% by its reset. Select the row to show the details above it, and select it again to return to one row. In a narrow sidebar the figure wraps under `Usage pace`, and long names wrap instead of being cut off. In the details, each provider account leads with pace, with one compact line per displayed quota window (provider icons represented by letters here):
 
 ```
 C  W 0.7× pace · 52% used  ↺1

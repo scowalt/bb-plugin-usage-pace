@@ -172,6 +172,8 @@ it("refreshes once when a reset passes even while the disclosure is closed", asy
 const row = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
 const details = (host: HTMLElement) => host.querySelector('[aria-label="BB usage limits"]');
 const press = (host: HTMLElement) => act(async () => { row(host).click(); });
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
+const pressBesideRow = (host: HTMLElement) => act(async () => { document.getElementById(row(host).getAttribute("aria-controls")!)!.click(); });
 
 async function mountDisclosure() {
   const host = document.createElement("div");
@@ -194,6 +196,7 @@ it("shows one row until it is pressed, and pressing again returns to that row", 
   expect(details(host)).toBeNull();
 
   await press(host);
+  await settle();
   expect(row(host).getAttribute("aria-expanded")).toBe("true");
   expect(document.getElementById(row(host).getAttribute("aria-controls")!)!.contains(details(host))).toBe(true);
   await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
@@ -206,6 +209,19 @@ it("shows one row until it is pressed, and pressing again returns to that row", 
   expect(row(host).getAttribute("aria-expanded")).toBe("false");
   expect(details(host)).toBeNull();
   expect(open).toHaveBeenCalledTimes(1);
+});
+
+it("treats a second press while the card is still moving as a press on the row", async () => {
+  await start();
+  const { host } = await mountDisclosure();
+  await press(host);
+  await pressBesideRow(host);
+  expect(row(host).getAttribute("aria-expanded")).toBe("false");
+
+  await press(host);
+  await settle();
+  await pressBesideRow(host);
+  expect(row(host).getAttribute("aria-expanded")).toBe("true");
 });
 
 it("shows the reason in the row and the details when usage cannot be loaded", async () => {

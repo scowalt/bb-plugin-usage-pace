@@ -60,6 +60,7 @@ export function mostUsedWindow(rows: CompactUsageRow[]) {
   const top = known.sort((a, b) => b.entry.window.usedPercent - a.entry.window.usedPercent)[0];
   return top === undefined ? null : {
     provider: top.provider, usedPercent: top.entry.window.usedPercent, period: periodName(top.entry),
+    warns: (top.entry.pace?.tone ?? toneForUsed(top.entry.window.usedPercent)) !== "ok",
   };
 }
 

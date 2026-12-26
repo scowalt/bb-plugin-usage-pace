@@ -745,6 +745,11 @@ const account_ = (accountKey: string, windows: UsageProvider["windows"], rest: P
 it.each<[string, UsageProvider[], string, string]>([
   ["a monthly window the details do not list", [account_("a", [window_("Weekly limit", 42, { weekly: true }), window_("Monthly limit", 96)], { displayName: "OpenCode" })], "OpenCode 96% monthly", "warning"],
   ["the highest window across accounts", [account_("a", [window_("5-hour limit", 31)]), account_("b", [window_("Daily limit", 79)], { displayName: "Codex" })], "Codex 79% daily", "muted"],
+  ["a projected overrun below 80% with the details' warning", [account_("a", [window_("Weekly limit", 75, { weekly: true, resetsAt: "2026-10-03T06:00:00Z" })])], "Claude Code 75% weekly", "warning"],
+  ["a safe projection below 80% without a warning", [account_("a", [window_("Weekly limit", 75, { weekly: true, resetsAt: "2026-10-01T17:00:00Z" })])], "Claude Code 75% weekly", "muted"],
+  ["a window near its limit that still lasts", [account_("a", [window_("Weekly limit", 81, { weekly: true, resetsAt: "2026-10-01T14:00:00Z" })])], "Claude Code 81% weekly", "warning"],
+  ["an exhausted window", [account_("a", [window_("Weekly limit", 100, { weekly: true })])], "Claude Code 100% weekly", "warning"],
+  ["only the fullest window's own warning", [account_("a", [window_("Weekly limit", 60, { weekly: true, resetsAt: "2026-10-01T17:00:00Z" }), window_("5-hour limit", 50, { resetsAt: "2026-10-01T16:00:00Z" })])], "Claude Code 60% weekly", "muted"],
   ["a model window with its model", [account_("a", [window_("Weekly limit", 20, { weekly: true }), window_("Fable", 80, { weekly: true, model: "fable" })])], "Claude Code 80% Fable weekly", "warning"],
   ["a fresh account over a fuller stale one", [account_("a", [window_("Weekly limit", 99, { weekly: true })], { stale: true }), account_("b", [window_("Weekly limit", 12, { weekly: true })])], "Claude Code 12% weekly", "muted"],
   ["no figure from a stale reading", [account_("a", [window_("Weekly limit", 99, { weekly: true })], { stale: true })], "Usage unknown", "muted"],
