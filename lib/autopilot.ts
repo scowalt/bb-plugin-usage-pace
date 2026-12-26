@@ -163,7 +163,7 @@ export function autopilotApplies(settings: Pick<AutopilotSettings, "enabled">, r
 }
 
 interface SubPace {
-  pace: number;
+  pace: number | null;
   weight: number;
   timeLeftPercent: number;
   quotaLeftPercent: number;
@@ -237,7 +237,7 @@ function poolStanding(usageId: string, usage: UsageReading, hostId: string | nul
     ? pacedRatio(parts.map(part => ({ weight: part.weight, ...part.reading! })))
     : null;
   const subPaces = parts.flatMap(({ reading, weight }) => {
-    if (reading === null || reading.ratio === null) return [];
+    if (reading === null) return [];
     const { ratio, timeLeftPercent, quotaLeftPercent } = reading;
     return [{ pace: ratio, weight, timeLeftPercent, quotaLeftPercent }];
   });
@@ -254,8 +254,9 @@ function poolStanding(usageId: string, usage: UsageReading, hostId: string | nul
 }
 
 function weightedMean(parts: SubPace[]): number | null {
-  const total = parts.reduce((sum, part) => sum + part.weight, 0);
-  return total <= 0 ? null : parts.reduce((sum, part) => sum + part.weight * part.pace, 0) / total;
+  const known = parts.flatMap(({ pace, weight }) => pace === null ? [] : [{ pace, weight }]);
+  const total = known.reduce((sum, part) => sum + part.weight, 0);
+  return total <= 0 ? null : known.reduce((sum, part) => sum + part.weight * part.pace, 0) / total;
 }
 
 const namedEffort = (level: string | null): Effort | null => (level !== null && isEffort(level) ? level : null);
