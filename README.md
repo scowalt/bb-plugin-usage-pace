@@ -176,7 +176,7 @@ Turn it off with the *Keep the Google Antigravity (usage) agent for threads alre
 
 Only scheduled automatic global resets with a verified primary @thsottiaux post, an explicit time and no plan restriction qualify. A deadline is an estimate, not a promise. The plugin ignores banked grants and approximate times. It keeps the last verified notice across temporary errors until the feed is two hours old. A retraction, completion, new weekly window or elapsed deadline ends the adjustment.
 
-The provider's `resetsAt` stays intact. On an affected shared Codex week, `announcedResetAt` sets the endpoint for the sidebar, usage card, CLI and Autopilot. The pace target is `announced-reset`. Autopilot allows up to 100% weekly usage instead of 90% only while all eligible Codex weeks have that target. Short-term limits still apply. In the first 5% of the shortened window, less than 5% used is too early to set effort. When no eligible subscription has a reliable pace, new threads start at High and running threads retain their effort.
+The provider's `resetsAt` stays intact. On an affected shared Codex week, `announcedResetAt` sets the endpoint for the sidebar, usage card, CLI and Autopilot. The pace target is `announced-reset`. Autopilot allows up to 100% weekly usage instead of 90% only while all eligible Codex weeks have that target. Short-term limits still apply. Effort follows the shortened window's remaining budget from its start.
 
 For optional personal notifications, run `bun scripts/notify-codex-reset.mjs` every ten minutes with `bb` and the configured `alert` router client on PATH. It raises a silent P2 for a new deadline, replaces it on a change, and clears it when the notice ends. It stores only the alert key in `$STATE_DIRECTORY` or `~/.local/state/usage-pace-alerts`. Stale or unavailable monitoring exits nonzero. The plugin itself needs no alert credentials.
 
@@ -223,7 +223,7 @@ Before a message starts a new turn on a thread that already exists, bb asks Auto
 - **Which budget.** Only the thread's own subscription on its machine counts. Autopilot pools its accounts using the plan weights and bands above.
 - **Which models.** `pi` on any `claude-bridge/` model is Claude, and Pi on `openai-codex/` follows the Codex subscription. Existing native Codex threads still follow Codex usage. So a thread on last month's model still follows. Anything else keeps its effort.
 - **What a change costs.** Claude and Codex keep the conversation cached when the effort changes: 99.9% of it on Opus 5.6 and 95% on Astra, measured in bb on 2026-12-23.
-- **When it keeps the effort.** The budget is unknown, the reading is stale, or every weekly window has just reset. It never falls back to `high`, as a new thread would.
+- **When it keeps the effort.** The budget is unknown or the reading is stale. It never falls back to `high`, as a new thread would. A weekly window that just reset has a known budget, so the thread leaves last week's effort on its next turn after Usage Pace reads the new week, even while the card says it is too early to judge pace.
 
 A skip at 90% weekly or 85% on the 5-hour window applies to new threads only; a running thread at that point follows its remaining budget. bb ignores a level the thread's agent does not list, and the turn runs as it would have.
 

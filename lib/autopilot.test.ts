@@ -240,7 +240,7 @@ describe("early in a window", () => {
   it("does not borrow an exhausted Claude account's low effort while Codex is warming up", () => {
     const fresh = { ...weekly(2, 167.75), announcedResetAt: at(25) };
     const input = reading(claudeAt(2), [codexAccount(2, { windows: [fresh] })]);
-    expect(decide(input)).toMatchObject({ model: CODEX_ASTRA.model, reasoningLevel: "high" });
+    expect(decide(input)).toMatchObject({ model: CODEX_ASTRA.model, reasoningLevel: "medium" });
     expect(runningEfforts({ usage: input, bands, hostId: null, now: NOW }).find(row => row.subscription === "Codex")?.pace).toBeNull();
   });
 
@@ -277,15 +277,27 @@ describe("early in a window", () => {
     const freshCodex = [codexAccount(0, { windows: [weekly(0, 167.9)] })];
     const bothFresh = decide(reading(freshClaude, freshCodex));
     expect(bothFresh?.reasoningLevel).toBe("high");
-    expect(bothFresh?.reason).toContain("budget unknown");
+    expect(bothFresh?.reason).toContain("budget pressure 1.00×");
 
     const claudeOnlyFresh = decide(reading(freshClaude));
     expect(claudeOnlyFresh?.reasoningLevel).toBe("high");
-    expect(claudeOnlyFresh?.reason).toContain("budget unknown");
+    expect(claudeOnlyFresh?.reason).toContain("budget pressure 1.00×");
 
     const mixed = decide(reading([claudeAccount("fresh", [fiveHour(0), weekly(0, 167.9)]), claudeAccount("mid", [fiveHour(10), weekly(55)])]));
     expect(mixed?.reasoningLevel).toBe("medium");
-    expect(mixed?.reason).toContain("budget pressure 1.11×");
+    expect(mixed?.reason).toContain("budget pressure 1.03×");
+  });
+
+  it.each([
+    [0, 167.9, "high"],
+    [1, 167.9, "medium"],
+    [4, 167, "medium"],
+    [4.9, 160, "medium"],
+    [0, 160, "high"],
+  ])("moves a running thread off last week's max (used %s, hours left %s, effort %s)", (used, left, level) => {
+    const usage = reading([codexAccount(used, { windows: [weekly(used, left)] })]);
+    const turn = chooseTurnEffort({ usage, bands, hostId: null, now: NOW, providerId: "pi", model: CODEX_ASTRA.model, reasoningLevel: "max" });
+    expect(turn?.reasoningLevel).toBe(level);
   });
 });
 
@@ -521,15 +533,15 @@ describe("effort on a running thread", () => {
     ["no account", reading([])],
     ["a stale reading", reading(claudeAt(0.03, { stale: true }))],
     ["a reading from before the reset", reading([claudeAccount("a", [weekly(2, -1)])])],
-    ["a window that just reset", reading([claudeAccount("a", [weekly(0, 167.9)])])],
   ])("keeps the effort with %s", (_name, usage) => {
     expect(turn(usage, claudeThread)).toBeNull();
     expect(runningEfforts({ usage, bands, hostId: null, now: NOW })[0]).toEqual({ subscription: "Claude", pace: null, budgetPressure: null, reasoningLevel: null });
   });
 
-  it("leaves a just-reset account out of its subscription's pace", () => {
+  it("counts a just-reset account's budget but not its pace", () => {
     const usage = reading([claudeAccount("fresh", [weekly(0, 167.9)]), claudeAccount("mid", [weekly(55)])]);
-    expect(turn(usage, claudeThread)).toMatchObject({ reasoningLevel: "medium", reason: "Claude budget pressure 1.11×: effort medium" });
+    expect(turn(usage, claudeThread)).toMatchObject({ reasoningLevel: "medium", reason: "Claude budget pressure 1.03×: effort medium" });
+    expect(runningEfforts({ usage, bands, hostId: null, now: NOW })[0]?.pace).toBeCloseTo(1.1, 6);
   });
 
   it("follows the budget of a subscription too spent for new threads", () => {
