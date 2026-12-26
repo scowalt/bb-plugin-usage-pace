@@ -222,6 +222,9 @@ it("treats a second press while the card is still moving as a press on the row",
   await settle();
   await pressBesideRow(host);
   expect(row(host).getAttribute("aria-expanded")).toBe("true");
+
+  await act(async () => { row(host).parentElement!.click(); });
+  expect(row(host).getAttribute("aria-expanded")).toBe("false");
 });
 
 it("shows the reason in the row and the details when usage cannot be loaded", async () => {

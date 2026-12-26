@@ -469,7 +469,15 @@ export function UsageStrip() {
   const percent = top ? `${Math.round(top.usedPercent)}%` : null;
   const account = top ? [top.provider.displayName, distinctAccountLabel(top.provider)].filter(Boolean).join(" · ") : null;
   return (
-    <div data-bb-plugin={PLUGIN_ID} onClick={settling ? () => { setExpanded(false); setSettling(false); } : undefined} className="@container flex min-w-0 flex-col text-xs text-sidebar-foreground">
+    <div
+      data-bb-plugin={PLUGIN_ID}
+      onClick={event => {
+        if (!settling && event.target !== event.currentTarget) return;
+        setExpanded(false);
+        setSettling(false);
+      }}
+      className="@container flex min-w-0 flex-col text-xs text-sidebar-foreground"
+    >
       <div id={detailsId}>
         {expanded ? <div ref={setStripHost} className={cn("max-h-[min(17rem,calc(50svh-3rem))] min-w-0 overflow-y-auto border-b border-sidebar-border", settling && "pointer-events-none")} /> : null}
       </div>
