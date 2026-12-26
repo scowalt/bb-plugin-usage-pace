@@ -26,6 +26,7 @@ export interface CompactUsageRow {
   key: string;
   provider: UsageAccount;
   windows: CompactWindow[];
+  allWindows: CompactWindow[];
   status: CompactStatus;
   notice: { label: string; tone: Tone | null } | null;
   signedOut: string | null;
@@ -44,6 +45,22 @@ function shortLabel(window: UsageWindow): string {
   if (duration === 24 * HOUR) return "D";
   if (/\bmonth(ly)?\b/iu.test(window.label)) return "M";
   return window.label;
+}
+
+const PERIOD_NAMES: Record<string, string> = { W: "weekly", S: "5-hour", D: "daily", M: "monthly" };
+
+function periodName({ window, label }: CompactWindow): string {
+  const period = PERIOD_NAMES[label] ?? label;
+  if (window.model == null || period === window.label) return period;
+  return /week|month|daily|day|hour|session/iu.test(window.label) ? window.label : `${window.label} ${period}`;
+}
+
+export function mostUsedWindow(rows: CompactUsageRow[]) {
+  const known = rows.flatMap(row => row.allWindows.filter(entry => entry.usageKnown).map(entry => ({ provider: row.provider, entry })));
+  const top = known.sort((a, b) => b.entry.window.usedPercent - a.entry.window.usedPercent)[0];
+  return top === undefined ? null : {
+    provider: top.provider, usedPercent: top.entry.window.usedPercent, period: periodName(top.entry),
+  };
 }
 
 function statusFor(windows: UsageWindow[], paces: (Pace | null)[], error: string | null, now: number, reset: CompactUsageRow["countdown"]): CompactStatus {
@@ -148,7 +165,7 @@ export function compactUsageRows(state: UsageState, now = Date.now()): CompactUs
       : noticeLabel ? { label: noticeLabel, tone: quotaWarning ? "warning" : null } : null;
     const identity = [provider.displayName, distinctAccountLabel(provider), provider.accountEmail, accountLocation(provider, state.data?.serverOnly ? state.data.serverHostId ?? null : undefined)].filter(Boolean).join(" · ");
     const signedOut = signedOutLabel(provider);
-    rows.push({ key, provider, windows: selected, status, notice, signedOut, countdown,
+    rows.push({ key, provider, windows: selected, allWindows, status, notice, signedOut, countdown,
       title: [identity, status.detail, signedOut, unreliable ? lastReadDescription(provider, now) : null, notice?.label, countdown?.detail, ...allWindows.map(entry => entry.detail),
         "1.0× is even pace. Below 1.0× uses less quota than even pace; above uses more. Average since window start, not an agent-count recommendation."].filter(Boolean).join("\n") });
   }

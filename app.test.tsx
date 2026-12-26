@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { UsageProvider } from "./server";
-import { ProviderBlock, UsageBar, UsageOverlay } from "./app";
+import { ProviderBlock, UsageBar, UsageOverlay, UsageStrip } from "./app";
 import * as usageStore from "./lib/usage-store";
 import { BankedResetsProvider } from "./hooks/use-banked-resets";
 import { mergeAccounts } from "./lib/usage-accounts";
@@ -735,6 +735,38 @@ it.each([
   expect.soft(container.querySelector("span.text-sm.font-medium")?.textContent).toBe(heading);
   if (heading === displayName) expect.soft(row.textContent?.toLowerCase()).not.toContain(accountLabel.toLowerCase());
   else expect.soft(row.textContent).toContain(accountLabel);
+});
+
+const window_ = (label: string, usedPercent: number, rest: Partial<UsageProvider["windows"][number]> = {}) =>
+  ({ label, weekly: false, usedPercent, resetsAt: "2026-10-05T12:00:00Z", ...rest });
+const account_ = (accountKey: string, windows: UsageProvider["windows"], rest: Partial<UsageProvider> = {}): UsageProvider =>
+  ({ ...provider, accountKey, accountLabel: accountKey, windows, ...rest });
+
+it.each<[string, UsageProvider[], string, string]>([
+  ["a monthly window the details do not list", [account_("a", [window_("Weekly limit", 42, { weekly: true }), window_("Monthly limit", 96)], { displayName: "OpenCode" })], "OpenCode 96% monthly", "warning"],
+  ["the highest window across accounts", [account_("a", [window_("5-hour limit", 31)]), account_("b", [window_("Daily limit", 79)], { displayName: "Codex" })], "Codex 79% daily", "muted"],
+  ["a model window with its model", [account_("a", [window_("Weekly limit", 20, { weekly: true }), window_("Fable", 80, { weekly: true, model: "fable" })])], "Claude Code 80% Fable weekly", "warning"],
+  ["a fresh account over a fuller stale one", [account_("a", [window_("Weekly limit", 99, { weekly: true })], { stale: true }), account_("b", [window_("Weekly limit", 12, { weekly: true })])], "Claude Code 12% weekly", "muted"],
+  ["no figure from a stale reading", [account_("a", [window_("Weekly limit", 99, { weekly: true })], { stale: true })], "Usage unknown", "muted"],
+  ["no figure after a reset has passed", [account_("a", [window_("Weekly limit", 99, { weekly: true, resetsAt: "2026-10-01T11:00:00Z" })])], "Usage unknown", "muted"],
+  ["no figure without windows", [account_("a", [])], "Usage unknown", "muted"],
+  ["no figure without accounts", [], "No usage limits", "muted"],
+])("summarises %s in the collapsed row", async (_name, providers, summary, tone) => {
+  state.data!.showStrip = true;
+  state.data!.providers = providers;
+  await render(<UsageStrip />);
+  const row = container.querySelector("button")!;
+  expect(row.textContent).toBe(`Usage pace ${summary}`);
+  expect(row.querySelector<HTMLElement>("span[style]")!.style.color).toContain(tone);
+});
+
+it("drops the figure from the collapsed row when a refresh fails", async () => {
+  state.data!.showStrip = true;
+  await render(<UsageStrip />);
+  expect(container.textContent).toBe("Usage pace Claude Code 52% weekly");
+  state = { ...state, error: "Offline" };
+  await render(<UsageStrip />);
+  expect(container.textContent).toBe("Usage pace Usage unknown");
 });
 
 it("honours the optional strip setting without reading saved resets while hidden", async () => {

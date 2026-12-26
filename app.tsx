@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   definePluginApp,
@@ -44,7 +44,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { cn, safeStorage } from "@/lib/utils";
 import { mountCardPace } from "@/lib/card-pace";
-import { compactUsageRows, type CompactUsageRow } from "@/lib/compact-usage";
+import { compactUsageRows, mostUsedWindow, type CompactUsageRow } from "@/lib/compact-usage";
 import { usageForDisplay } from "@/lib/usage-scope";
 import { BankedResetsBadge, BankedResetsSection } from "./banked-resets";
 import { supportsBankedResets } from "./lib/banked-resets-contract";
@@ -140,6 +140,15 @@ function ProviderMark({
   );
 }
 
+function emptyUsageLabel(state: UsageState): string {
+  const serverOnly = state.data?.serverOnly === true;
+  if (state.error || state.data?.error || state.data?.providers.some(provider => provider.status !== "ok" && provider.status !== "not_installed")) {
+    return serverOnly ? "Server usage unavailable" : "Usage unavailable";
+  }
+  if (state.loading) return "Loading usage…";
+  return serverOnly ? "No usage limits on server" : "No usage limits";
+}
+
 export function UsageBar({ onOpen }: { onOpen: (target?: BankedResetTarget) => void }) {
   const state = useUsage();
   useMinuteTick();
@@ -147,10 +156,7 @@ export function UsageBar({ onOpen }: { onOpen: (target?: BankedResetTarget) => v
   const rows = compactUsageRows(state, now);
   const pools = usagePools(rows.map(row => row.provider), state.data?.fetchedAt ?? "", now);
   const open = () => onOpen();
-  const serverOnly = state.data?.serverOnly === true;
-  const empty = state.error || state.data?.error || state.data?.providers.some(provider => provider.status !== "ok" && provider.status !== "not_installed")
-    ? serverOnly ? "Server usage unavailable" : "Usage unavailable"
-    : state.loading ? "Loading usage…" : serverOnly ? "No usage limits on server" : "No usage limits";
+  const empty = emptyUsageLabel(state);
   return (
     <div
       data-bb-plugin={PLUGIN_ID}
@@ -445,7 +451,48 @@ function UsageDialog({ bankedTarget }: { bankedTarget: BankedResetTarget | null 
 }
 
 export function UsageStrip() {
-  return <div ref={setStripHost} className="min-w-0" />;
+  const state = useUsage();
+  useMinuteTick();
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  if (state.data?.showStrip === false) return null;
+  const rows = compactUsageRows(state, Date.now());
+  const top = mostUsedWindow(rows);
+  const unavailable = rows.length > 0 ? "Usage unknown" : state.data === null && !state.error ? "Loading usage…" : emptyUsageLabel(state);
+  const percent = top ? `${Math.round(top.usedPercent)}%` : null;
+  const account = top ? [top.provider.displayName, distinctAccountLabel(top.provider)].filter(Boolean).join(" · ") : null;
+  return (
+    <div data-bb-plugin={PLUGIN_ID} className="@container flex min-w-0 flex-col text-xs text-sidebar-foreground">
+      <div id={detailsId}>
+        {expanded ? <div ref={setStripHost} className="max-h-[min(17rem,calc(50svh-3rem))] min-w-0 overflow-y-auto border-b border-sidebar-border" /> : null}
+      </div>
+      <button
+        type="button"
+        onClick={() => setExpanded(open => !open)}
+        aria-expanded={expanded}
+        aria-controls={detailsId}
+        title={top ? `${account}: ${percent} of the ${top.period} quota used, the highest current reading.` : undefined}
+        className="flex min-h-9 w-full min-w-0 items-center gap-1 px-1.5 py-1.5 text-left hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+      >
+        <Icon name="Zap" className="hidden size-3.5 shrink-0 @[280px]:block" aria-hidden />
+        <span className="flex min-w-0 flex-1 flex-col @[248px]:flex-row @[248px]:gap-1.5">
+          <span className="shrink-0">Usage pace</span>{" "}
+          <span
+            className="flex min-w-0 gap-1 tabular-nums @[248px]:ml-auto"
+            style={{ color: top && toneForUsed(top.usedPercent) !== "ok" ? toneColor("warning") : "var(--muted-foreground)" }}
+          >
+            {top ? (
+              <>
+                <span className="truncate">{top.provider.displayName}</span>{" "}
+                <span className="shrink-0">{percent} {top.period}</span>
+              </>
+            ) : <span className="truncate">{unavailable}</span>}
+          </span>
+        </span>
+        <Icon name="ChevronDown" className={cn("size-3.5 shrink-0 text-muted-foreground", !expanded && "rotate-180")} aria-hidden />
+      </button>
+    </div>
+  );
 }
 
 export function UsageOverlay() {
@@ -473,7 +520,7 @@ export function UsageOverlay() {
   };
   return (
     <BankedResetsProvider providers={state.data?.accounts ?? state.data?.providers ?? []} scopeHostId={state.data?.serverOnly ? state.data.serverHostId ?? null : undefined} active={(showStrip && host !== null) || open}>
-      {host === null || !showStrip
+      {host === null || (state.data !== null && !showStrip)
         ? null
         : createPortal(<UsageBar onOpen={openDetails} />, host)}
       <UsageDialog bankedTarget={bankedTarget} />
