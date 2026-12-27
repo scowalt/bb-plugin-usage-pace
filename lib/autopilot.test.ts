@@ -5,6 +5,7 @@ import {
   OPUS,
   autopilotApplies,
   chooseExecution,
+  chooseSubagentEffort,
   chooseTurnEffort,
   clampEffort,
   effortForPressure,
@@ -67,7 +68,7 @@ const reading = (...groups: UsageAccount[][]): UsageReading => ({ accounts: grou
 function decide(usage: UsageReading | null, overrides: Partial<AutopilotInput> = {}) {
   return chooseExecution({
     usage, machine: machineWith(runnable), hostId: null, settings: { enabled: true, bands }, now: NOW,
-    request: { origin: "app", requested: { providerId: "pi", model: "claude-bridge/claude-opus-5-5", reasoningLevel: null }, sources: { providerId: "client-preference", model: "client-preference", reasoningLevel: null } },
+    request: { origin: "app", parentThreadId: null, requested: { providerId: "pi", model: "claude-bridge/claude-opus-5-5", reasoningLevel: null }, sources: { providerId: "client-preference", model: "client-preference", reasoningLevel: null } },
     ...overrides,
   });
 }
@@ -475,7 +476,7 @@ describe("Astra on Pi", () => {
 
   it("never starts a thread at ultra or persistent, which bb cannot delegate for", () => {
     for (const level of ["ultra", "persistent"]) {
-      const choice = decide(reading(claudeAt(1.0), [codexAccount(20)]), { request: { origin: "cli", requested: { providerId: null, model: null, reasoningLevel: level }, sources: { providerId: null, model: null, reasoningLevel: "explicit" } } });
+      const choice = decide(reading(claudeAt(1.0), [codexAccount(20)]), { request: { origin: "cli", parentThreadId: null, requested: { providerId: null, model: null, reasoningLevel: level }, sources: { providerId: null, model: null, reasoningLevel: "explicit" } } });
       expect(choice?.model).toBe(CODEX_ASTRA.model);
       expect(choice?.reasoningLevel).toBe("xhigh");
       expect(choice?.reason).toContain("effort xhigh, budget pressure 0.77×");
@@ -557,6 +558,53 @@ describe("effort on a running thread", () => {
   });
 });
 
+describe("effort on a subagent", () => {
+  const spawn = (overrides: { model?: string | null; providerId?: string; parentThreadId?: string | null; reasoningLevel?: string | null; origin?: string } = {}) => ({
+    origin: overrides.origin ?? "cli", parentThreadId: overrides.parentThreadId === undefined ? "thr_parent" : overrides.parentThreadId,
+    requested: { providerId: overrides.providerId ?? "pi", model: overrides.model === undefined ? CODEX_ASTRA.model : overrides.model, reasoningLevel: overrides.reasoningLevel ?? null },
+    sources: { providerId: "explicit", model: "explicit", reasoningLevel: null },
+  });
+  const start = (usage: UsageReading | null, request = spawn(), enabled = true) =>
+    chooseSubagentEffort({ usage, bands, hostId: null, now: NOW, settings: { enabled, bands }, request });
+  const apart = reading(claudeAt(0.03), [codexAccount(66.5)]);
+
+  it("keeps the named model and follows that model's own budget", () => {
+    expect(start(apart)).toEqual({ providerId: "pi", model: CODEX_ASTRA.model, reasoningLevel: "low", reason: `Subagent keeps ${CODEX_ASTRA.model}; effort low, Codex budget pressure 1.49×` });
+    expect(start(apart, spawn({ model: "claude-bridge/claude-sonnet-5-6" }))).toMatchObject({ model: "claude-bridge/claude-sonnet-5-6", reasoningLevel: "xhigh" });
+  });
+
+  it("starts at high when the budget is unknown", () => {
+    expect(start(null)?.reasoningLevel).toBe("high");
+  });
+
+  it.each([
+    ["a named effort", spawn({ reasoningLevel: "xhigh" })],
+    ["a thread with no parent", spawn({ parentThreadId: null })],
+    ["a model of another subscription", spawn({ model: "kourier/deepseek-v4.1-flash" })],
+    ["a spawn without a model", spawn({ model: null })],
+    ["a native Codex thread", spawn({ providerId: "codex", model: "gpt-5.6-sol" })],
+    ["a native Claude Code thread", spawn({ providerId: "claude-code", model: "claude-opus-5-6" })],
+    ["a composer thread", spawn({ origin: "app" })],
+  ])("leaves %s alone", (_name, request) => {
+    expect(start(apart, request)).toBeNull();
+  });
+
+  it("leaves everything alone while autopilot is off", () => {
+    expect(start(apart, spawn(), false)).toBeNull();
+  });
+
+  it("stops at xhigh for a subagent on every path, but not for a top-level thread", () => {
+    const idle = reading(claudeAt(0.03));
+    const unnamed = { origin: "cli", requested: { providerId: null, model: null, reasoningLevel: null }, sources: { providerId: null, model: null, reasoningLevel: null } };
+    expect(decide(idle, { request: { ...unnamed, parentThreadId: "thr_parent" } })?.reasoningLevel).toBe("xhigh");
+    expect(decide(idle, { request: { ...unnamed, parentThreadId: null } })?.reasoningLevel).toBe("max");
+    const turn = { usage: idle, bands, hostId: null, now: NOW, providerId: "pi", model: OPUS.model };
+    expect(chooseTurnEffort({ ...turn, reasoningLevel: "max", subagent: true })?.reasoningLevel).toBe("xhigh");
+    expect(chooseTurnEffort({ ...turn, reasoningLevel: "xhigh", subagent: true })).toBeNull();
+    expect(chooseTurnEffort({ ...turn, reasoningLevel: "xhigh" })?.reasoningLevel).toBe("max");
+  });
+});
+
 describe("effort band text", () => {
   it("parses the default", () => {
     const parsed = parseEffortBands(DEFAULT_BANDS_TEXT);
@@ -595,7 +643,7 @@ describe("effort band text", () => {
 
 describe("which requests autopilot covers", () => {
   const request = (origin: string, providerId: string | null, model: string | null, source: string | null = null) => ({
-    origin, requested: { providerId, model, reasoningLevel: null },
+    origin, parentThreadId: null, requested: { providerId, model, reasoningLevel: null },
     sources: { providerId: providerId === null ? null : source, model: model === null ? null : source, reasoningLevel: null },
   });
 
@@ -625,7 +673,7 @@ describe("which requests autopilot covers", () => {
   });
 
   it("covers a spawn that names only an effort, and keeps that effort", () => {
-    const named = (reasoningLevel: string, origin = "cli") => ({ origin, requested: { providerId: null, model: null, reasoningLevel }, sources: { providerId: null, model: null, reasoningLevel: "explicit" } });
+    const named = (reasoningLevel: string, origin = "cli") => ({ origin, parentThreadId: null, requested: { providerId: null, model: null, reasoningLevel }, sources: { providerId: null, model: null, reasoningLevel: "explicit" } });
     const opus = decide(reading(claudeAt(0.4), [codexAccount(40)]), { request: named("low") });
     expect(opus).toMatchObject({ providerId: OPUS.providerId, model: OPUS.model, reasoningLevel: "low" });
     expect(opus?.reason).toContain("effort low as requested");
