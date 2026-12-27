@@ -582,6 +582,8 @@ describe("effort on a subagent", () => {
     ["a thread with no parent", spawn({ parentThreadId: null })],
     ["a model of another subscription", spawn({ model: "kourier/deepseek-v4.1-flash" })],
     ["a spawn without a model", spawn({ model: null })],
+    ["a native Codex thread", spawn({ providerId: "codex", model: "gpt-5.6-sol" })],
+    ["a native Claude Code thread", spawn({ providerId: "claude-code", model: "claude-opus-5-6" })],
     ["a composer thread", spawn({ origin: "app" })],
   ])("leaves %s alone", (_name, request) => {
     expect(start(apart, request)).toBeNull();

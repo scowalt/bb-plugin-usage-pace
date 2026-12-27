@@ -40,6 +40,7 @@ export const WEEKLY_LIMIT_PERCENT = 90;
 export const TIE_PACE = 0.02;
 export const UNKNOWN_EFFORT: Effort = "high";
 export const SUBAGENT_TOP_EFFORT: Effort = "xhigh";
+const SUBAGENT_PROVIDER = "pi";
 export const DEFAULT_BANDS_TEXT = "0.7=max,0.9=xhigh,1.0=high,1.2=medium,low";
 
 const CLAUDE_USAGE_ID = "claude-code";
@@ -403,7 +404,7 @@ export function subagentKeepsModel(settings: Pick<AutopilotSettings, "enabled">,
   return settings.enabled
     && request.origin !== "app"
     && request.parentThreadId !== null
-    && providerId !== null
+    && providerId === SUBAGENT_PROVIDER
     && model !== null
     && reasoningLevel === null
     && subscriptionFor(providerId, model) !== undefined;

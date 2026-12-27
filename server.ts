@@ -132,7 +132,7 @@ export default async function plugin(bb: BbPluginApi) {
     autopilot: {
       type: "boolean",
       label: "Choose each new thread's model, and set effort by remaining budget",
-      description: "Picks Opus or Astra on Pi for a new thread from subscription pace, and sets its effort from the remaining subscription budgets. Before each later turn, sets the effort from that thread's own subscription budget, unless someone named an effort. Applies to threads that name no model; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser, and with the turn chooser for later turns.",
+      description: "Picks Opus or Astra on Pi for a new thread from subscription pace, and sets its effort from the remaining subscription budgets. Before each later turn, sets the effort from that thread's own subscription budget, unless someone named an effort. Applies to threads that name no model, and to the effort of subagents that name a Claude or Codex model on Pi; a model the composer shows with Auto off is kept. Needs a bb with the new-thread chooser, and with the turn chooser for later turns.",
       default: true,
     },
     autopilotEffortBands: {

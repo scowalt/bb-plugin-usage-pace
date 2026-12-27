@@ -227,9 +227,9 @@ Before a message starts a new turn on a thread that already exists, bb asks Auto
 
 ### Effort on subagents
 
-A subagent is a thread with a parent. When one is spawned with a Claude or Codex model on Pi and no effort, Autopilot keeps that model and sets the effort from the model's own subscription, then adjusts it before each later turn. An unknown budget starts it at `high`. Autopilot never gives a subagent more than `xhigh`. A spawn that names an effort keeps it.
+A subagent is a thread with a parent. When one is spawned with the `pi` provider, a `claude-bridge/` or `openai-codex/` model and no effort, Autopilot keeps that model and sets the effort from the model's own subscription, then adjusts it before each later turn. An unknown budget starts it at `high`. Autopilot never gives a subagent more than `xhigh`. A spawn that names an effort keeps it, and one that names a model without the provider, or another provider, is left alone.
 
-`bb usage-pace autopilot --json` lists the model prefixes this covers as `subagentEffortModels`. It is empty when Autopilot is off or bb lacks either chooser. A tool that starts subagents can check it before it leaves the effort out.
+`bb usage-pace autopilot --json` lists the model prefixes this covers as `subagentEffortModels`. It is empty when Autopilot is off or either chooser is missing. On a bb with only the new-thread chooser, a subagent still gets an automatic effort when it starts, but later turns keep it. A tool that starts subagents can check it before it leaves the effort out.
 
 A skip at 90% weekly or 85% on the 5-hour window applies to new threads only; a running thread at that point follows its remaining budget. bb ignores a level the thread's agent does not list, and the turn runs as it would have.
 
