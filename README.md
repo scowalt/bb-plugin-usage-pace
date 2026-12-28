@@ -164,11 +164,7 @@ Turn this off with the *Add Grok Build usage to bb's usage card* setting, then r
 
 ## Google Antigravity
 
-bb's own Antigravity provider (`acp-antigravity`) reports Google Antigravity usage on machines with `agy` 1.5.22 or later (get-bb/bb#8425). Its card tab gets the tick, the band and the hover lines like every other tab. Usage Pace no longer reads Antigravity usage itself, so the card and `bb usage-pace` show it once per machine.
-
-Usage Pace still registers its own provider, `usage-pace-antigravity` ("Google Antigravity (usage)"). It runs `agy acp`, lists agy's models and effort levels, and runs threads. Model autopilot no longer uses it. It stays only for threads already on it, and a later release will remove it. bb lists it only on machines where the `agy` command is installed.
-
-Turn it off with the *Keep the Google Antigravity (usage) agent for threads already on it* setting (`antigravityUsage`), then reload the plugin.
+bb's own Antigravity provider (`acp-antigravity`) reports Google Antigravity usage on machines with `agy` 1.5.22 or later (get-bb/bb#8425). Its card tab gets the tick, the band and the hover lines like every other tab. Usage Pace registers no Antigravity agent and reads no Antigravity usage itself.
 
 ## Announced Codex resets
 
@@ -330,16 +326,14 @@ bb **0.48.1+** with bundled Plugin SDK **0.6.104+**. The plugin uses the provide
 ```sh
 bun install
 bun run check   # tsc
-bun run test    # vitest on Bun (pace, reset badge/UI, Antigravity health, autopilot, token totals)
+bun run test    # vitest on Bun (pace, reset badge/UI, autopilot, token totals)
 bun run build   # bb plugin build
 bun run check:install # rebuild an isolated copy with production dependencies only
 bun run check:release # includes check:install, metadata/digest and bundle smoke tests
 bb plugin reload usage-pace
 ```
 
-Keep `@get-bb/plugin-sdk` pinned in **dependencies**, not devDependencies: the Grok Build and Google Antigravity host bridge imports its runtime during install-time bundling. `bb plugin types` repins it to the running bb's SDK but moves it to devDependencies; move it back afterwards. Browser-shared data must not import the backend SDK; host RPC wiring lives separately in `lib/banked-resets-host-contract.ts`.
-
-Tests never run the real `agy`. Tests that reach the spawn boundary use temporary fake executables from `tests/fake-agy.ts`.
+Keep `@get-bb/plugin-sdk` pinned in **dependencies**, not devDependencies: the Grok Build host bridge imports its runtime during install-time bundling. `bb plugin types` repins it to the running bb's SDK but moves it to devDependencies; move it back afterwards. Browser-shared data must not import the backend SDK; host RPC wiring lives separately in `lib/banked-resets-host-contract.ts`.
 
 `check:install` defaults to Bun. Set `BB_INSTALL_NPM_CLI` to the absolute `npm-cli.js` shipped with the BB version under test for exact dependency-install parity (`--ignore-scripts --omit=dev --omit=optional`). Both modes invoke `bb plugin build` in a disposable checkout and make no provider requests. `check:release` honors the same setting.
 
