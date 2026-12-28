@@ -55,6 +55,7 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
       if (signal.aborted) return;
       const next = readResetFeed(body, nextReset, Date.now(), backup);
       failure = null;
+      publishChange();
       nextReset = next;
       await bb.storage.kv.set(NEXT_RESET_KEY, next);
     } catch {
@@ -67,6 +68,7 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
       const body = await readJson(GPT_RESETS, signal);
       const next = await readBackupFeed(body, () => readJson(CODEX_RESETS, signal), [backup, nextReset], Date.now());
       if (signal.aborted) return;
+      publishChange();
       backup = next;
       await bb.storage.kv.set(BACKUP_KEY, next);
     } catch {

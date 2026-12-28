@@ -182,6 +182,24 @@ describe("an outage", () => {
     await harness.lifecycle.dispose();
   });
 
+  it.each([false, true])("signals a notice that lapses and returns between polls (backup up: %s)", async up => {
+    nextReset = { ...feed, dataAsOf: new Date(NOW - 5 * 60_000).toISOString() };
+    const { harness, monitor, run } = await setup();
+    vi.mocked(fetch).mockImplementation(async input => String(input).includes("nextreset") ? Response.json(nextReset)
+      : up ? Response.json(gptFeed(null, new Date().toISOString())) : new Response(null, { status: 503 }));
+    await run(114);
+    const before = harness.inspection.realtimeSignals.length;
+    await run(5);
+    expect(monitor.status(Date.now()).notice).toBeNull();
+    nextReset = { ...feed, dataAsOf: new Date().toISOString() };
+    await run(2);
+    expect(monitor.status(Date.now()).notice).toMatchObject({ eventId: "a" });
+    expect(harness.inspection.realtimeSignals.length).toBeGreaterThan(before);
+    await run(20);
+    expect(harness.inspection.realtimeSignals).toHaveLength(before + 2);
+    await harness.lifecycle.dispose();
+  });
+
   it("reports loading, not stale, until the first check after a restart", async () => {
     nextReset = null;
     const { harness, run } = await setup({ dataAsOf: at(-4), notice: null });
