@@ -25,6 +25,7 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
   let backup: ResetReport | null = null;
   let lastCheck: string | null = null;
   let failure: string | null = null;
+  let published = "";
 
   function status(now: number) {
     const useBackup = backup && freshReport(backup, now) && !(nextReset && freshReport(nextReset, now));
@@ -41,11 +42,11 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
     return JSON.stringify({ state, notice });
   }
 
-  async function save(key: string, previous: ResetReport | null, next: ResetReport, apply: () => void) {
-    const before = visible();
-    apply();
-    if (visible() !== before) bb.realtime.publish("usage-changed", { fetchedAt: new Date().toISOString() });
-    if (JSON.stringify(previous) !== JSON.stringify(next)) await bb.storage.kv.set(key, next);
+  function publishChange() {
+    const current = visible();
+    if (current === published) return;
+    published = current;
+    bb.realtime.publish("usage-changed", { fetchedAt: new Date().toISOString() });
   }
 
   async function pollNextReset(signal: AbortSignal) {
@@ -54,7 +55,8 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
       if (signal.aborted) return;
       const next = readResetFeed(body, nextReset, Date.now(), backup);
       failure = null;
-      await save(NEXT_RESET_KEY, nextReset, next, () => { nextReset = next; });
+      nextReset = next;
+      await bb.storage.kv.set(NEXT_RESET_KEY, next);
     } catch {
       if (!signal.aborted) failure = "Could not verify a fresh NextReset feed.";
     }
@@ -65,7 +67,8 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
       const body = await readJson(GPT_RESETS, signal);
       const next = await readBackupFeed(body, () => readJson(CODEX_RESETS, signal), [backup, nextReset], Date.now());
       if (signal.aborted) return;
-      await save(BACKUP_KEY, backup, next, () => { backup = next; });
+      backup = next;
+      await bb.storage.kv.set(BACKUP_KEY, next);
     } catch {
       if (!signal.aborted && failure) failure = "Could not verify a fresh NextReset or GPT Resets feed.";
     }
@@ -78,6 +81,7 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
     if (signal.aborted) return;
     if (failure) bb.log.warn(failure);
     lastCheck = new Date().toISOString();
+    publishChange();
   }
 
   async function load(key: string) {
@@ -103,6 +107,7 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
     const saved = await Promise.all([load(NEXT_RESET_KEY), load(BACKUP_KEY)]);
     if (signal.aborted) return;
     [nextReset, backup] = saved;
+    published = visible();
     timer = setInterval(() => void poll(signal), POLL_MS);
     void poll(signal);
   }

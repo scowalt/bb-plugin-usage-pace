@@ -163,6 +163,25 @@ describe("an outage", () => {
     await harness.lifecycle.dispose();
   });
 
+  it("signals the UI once when a deadline passes and once when the switch drops a notice", async () => {
+    nextReset = { ...feed, events: [{ ...announcement, expectedAt: at(1) }] };
+    const { harness, monitor, run } = await setup();
+    const signals = () => harness.inspection.realtimeSignals.length;
+    await run(5);
+    expect(signals()).toBe(1);
+    expect(await run(70)).toEqual(["scheduled NextReset", "watching NextReset"]);
+    expect(signals()).toBe(2);
+    nextReset = { ...feed, dataAsOf: new Date().toISOString(), events: [{ ...announcement, expectedAt: at(9) }] };
+    await run(10);
+    expect(signals()).toBe(3);
+    vi.mocked(fetch).mockImplementation(async input => String(input).includes("gpt-resets")
+      ? Response.json(gptFeed(null, new Date().toISOString())) : new Response(null, { status: 503 }));
+    await run(150);
+    expect(monitor.status(Date.now())).toMatchObject({ state: "watching", source: "GPT Resets", notice: null });
+    expect(signals()).toBe(4);
+    await harness.lifecycle.dispose();
+  });
+
   it("reports loading, not stale, until the first check after a restart", async () => {
     nextReset = null;
     const { harness, run } = await setup({ dataAsOf: at(-4), notice: null });
