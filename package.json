@@ -85,6 +85,7 @@
     "skills",
     "scripts",
     "dist/*.js",
+    "dist/chunks/*.js",
     "dist/*.css",
     "dist/*.meta.json",
     "dist/*.js.map",
