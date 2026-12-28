@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { at, HOUR, makeAccount, NOW } from "../tests/usage-fixtures";
-import { activeNotice, readResetFeed, withCodexReset } from "./codex-announcements";
+import { activeNotice, readBackupFeed, readResetFeed, withCodexReset } from "./codex-announcements";
 import { createCodexMonitor } from "./codex-monitor";
 import { accountWithPace } from "./usage-cli";
 import { compactUsageRows } from "./compact-usage";
@@ -48,6 +48,48 @@ describe("announced global Codex resets", () => {
   });
 });
 
+const gptReset = {
+  status: "pending", reset_type: "full", scheduled_for: at(24), observed_at: at(-1), tweet_id: "2136995950824673692",
+  tweet_url: "https://x.com/thsottiaux/status/2136995950824673692", author: "thsottiaux", text: "Tomorrow there is another one. Lands by 4pm PST.",
+};
+const codexReset = {
+  id: "2136995950824673692", status: "scheduled", reset_type: "regular", announced_at: at(-1), scheduled_for: at(24), text: gptReset.text,
+  source: { type: "x_post", author: "thsottiaux", url: gptReset.tweet_url },
+};
+const gptFeed = (scheduled_reset: unknown, checked_at = at(0)) => ({ data: { checked_at, scheduled_reset } });
+const codexFeed = (scheduled_reset: unknown) => ({ data: { scheduled_reset } });
+
+describe("backup reset feeds", () => {
+  it("accepts a deadline both backups list and keeps when it was first seen", async () => {
+    const fresh = await readBackupFeed(gptFeed(gptReset), async () => codexFeed(codexReset), [], NOW);
+    expect(fresh).toMatchObject({ dataAsOf: at(0), notice: { expectedAt: at(24), sourceUrl: gptReset.tweet_url, firstSeenAt: NOW } });
+    const later = await readBackupFeed(gptFeed(gptReset, at(1)), async () => codexFeed(codexReset), [null, report], NOW + HOUR);
+    expect(later.notice).toEqual(report.notice);
+    const recovered = readResetFeed({ ...feed, dataAsOf: at(1) }, null, NOW + HOUR, fresh);
+    expect(recovered.notice).toMatchObject({ eventId: "a", firstSeenAt: NOW });
+    const replaced = readResetFeed({ ...feed, dataAsOf: at(1), events: [{ ...announcement, eventId: "b" }] }, report, NOW + HOUR);
+    expect(replaced.notice).toMatchObject({ eventId: "b", firstSeenAt: NOW + HOUR });
+  });
+
+  it.each([null, { ...codexReset, scheduled_for: at(23) }, { ...codexReset, scheduled_for: null }, { ...codexReset, reset_type: "banked" }])("ignores a deadline Codex Resets lists as %j", async other => {
+    expect((await readBackupFeed(gptFeed(gptReset), async () => codexFeed(other), [report], NOW)).notice).toBeNull();
+  });
+
+  it.each([null, { ...gptReset, reset_type: "banked" }, { ...gptReset, status: "awaiting_confirmation" }, { ...gptReset, scheduled_for: at(-1) },
+    { ...gptReset, scheduled_for: at(169) }, { ...gptReset, text: "Maybe by 4pm" }, { ...gptReset, text: "Tomorrow by EOD" },
+    { ...gptReset, tweet_url: "https://x.com/someone/status/1" }])("ignores GPT Resets entry %j without asking Codex Resets", async entry => {
+    const confirm = vi.fn();
+    expect((await readBackupFeed(gptFeed(entry), confirm, [report], NOW)).notice).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale backup and a deadline it cannot check", async () => {
+    await expect(readBackupFeed(gptFeed(null, at(-2)), async () => codexFeed(null), [], NOW)).rejects.toThrow();
+    await expect(readBackupFeed(gptFeed(null, "unknown"), async () => codexFeed(null), [], NOW)).rejects.toThrow();
+    await expect(readBackupFeed(gptFeed(gptReset), async () => { throw new Error("offline"); }, [], NOW)).rejects.toThrow();
+  });
+});
+
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it("polls only when enabled, tolerates a failed read, and stops on disposal", async () => {
@@ -68,4 +110,100 @@ it("polls only when enabled, tolerates a failed read, and stops on disposal", as
   await harness.lifecycle.dispose();
   await vi.advanceTimersByTimeAsync(600_000);
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+describe("an outage", () => {
+  let nextReset: unknown;
+  let backupUp: boolean;
+  let asked: Set<string>;
+  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const setup = async (saved?: unknown) => {
+    vi.useFakeTimers(); vi.setSystemTime(NOW);
+    backupUp = true;
+    asked = new Set();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const { hostname } = new URL(String(input));
+      asked.add(hostname);
+      await delay(9_000);
+      if (hostname === "nextreset.org") return nextReset ? Response.json(nextReset) : new Response(null, { status: 503 });
+      if (!backupUp) return new Response(null, { status: 503 });
+      return Response.json(hostname === "gpt-resets.com" ? gptFeed(gptReset, new Date().toISOString()) : codexFeed(codexReset));
+    });
+    const { bb, harness } = createFakePluginHost({ pluginId: "usage-pace" });
+    if (saved) await bb.storage.kv.set("codex-reset-report-v1", saved);
+    const monitor = createCodexMonitor(bb);
+    await monitor.enable(true);
+    const run = async (minutes: number) => {
+      const seen = new Set<string>();
+      for (let second = 0; second < minutes * 60; second++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        const { state, source } = monitor.status(Date.now());
+        seen.add(`${state} ${source}`);
+      }
+      return [...seen];
+    };
+    return { harness, monitor, run };
+  };
+
+  it.each([0, 5, 9.75, 9.9])("hands over without a gap when the last NextReset data is %s minutes older than a poll", async age => {
+    const firstSeenAt = NOW - age * 60_000;
+    nextReset = { ...feed, dataAsOf: new Date(firstSeenAt).toISOString() };
+    const { harness, monitor, run } = await setup();
+    await run(1);
+    expect(await run(95)).toEqual(["scheduled NextReset"]);
+    expect([...asked]).toEqual(["nextreset.org"]);
+    expect(await run(140)).toEqual(["scheduled NextReset", "scheduled GPT Resets"]);
+    nextReset = { ...feed, dataAsOf: new Date(Date.now() - 5 * 60_000).toISOString() };
+    await run(11);
+    expect(monitor.status(Date.now())).toMatchObject({ source: "NextReset", failure: null, notice: { eventId: "a", firstSeenAt } });
+    nextReset = null;
+    backupUp = false;
+    await run(130);
+    expect(monitor.status(Date.now()).state).toBe("stale");
+    await harness.lifecycle.dispose();
+  });
+
+  it("signals the UI once when a deadline passes and once when the switch drops a notice", async () => {
+    nextReset = { ...feed, events: [{ ...announcement, expectedAt: at(1) }] };
+    const { harness, monitor, run } = await setup();
+    const signals = () => harness.inspection.realtimeSignals.length;
+    await run(5);
+    expect(signals()).toBe(1);
+    expect(await run(70)).toEqual(["scheduled NextReset", "watching NextReset"]);
+    expect(signals()).toBe(2);
+    nextReset = { ...feed, dataAsOf: new Date().toISOString(), events: [{ ...announcement, expectedAt: at(9) }] };
+    await run(10);
+    expect(signals()).toBe(3);
+    vi.mocked(fetch).mockImplementation(async input => String(input).includes("gpt-resets")
+      ? Response.json(gptFeed(null, new Date().toISOString())) : new Response(null, { status: 503 }));
+    await run(150);
+    expect(monitor.status(Date.now())).toMatchObject({ state: "watching", source: "GPT Resets", notice: null });
+    expect(signals()).toBe(4);
+    await harness.lifecycle.dispose();
+  });
+
+  it.each([false, true])("signals a notice that lapses and returns between polls (backup up: %s)", async up => {
+    nextReset = { ...feed, dataAsOf: new Date(NOW - 5 * 60_000).toISOString() };
+    const { harness, monitor, run } = await setup();
+    vi.mocked(fetch).mockImplementation(async input => String(input).includes("nextreset") ? Response.json(nextReset)
+      : up ? Response.json(gptFeed(null, new Date().toISOString())) : new Response(null, { status: 503 }));
+    await run(114);
+    const before = harness.inspection.realtimeSignals.length;
+    await run(5);
+    expect(monitor.status(Date.now()).notice).toBeNull();
+    nextReset = { ...feed, dataAsOf: new Date().toISOString() };
+    await run(2);
+    expect(monitor.status(Date.now()).notice).toMatchObject({ eventId: "a" });
+    expect(harness.inspection.realtimeSignals.length).toBeGreaterThan(before);
+    await run(20);
+    expect(harness.inspection.realtimeSignals).toHaveLength(before + 2);
+    await harness.lifecycle.dispose();
+  });
+
+  it("reports loading, not stale, until the first check after a restart", async () => {
+    nextReset = null;
+    const { harness, run } = await setup({ dataAsOf: at(-4), notice: null });
+    expect(await run(5)).toEqual(["loading NextReset", "scheduled GPT Resets"]);
+    await harness.lifecycle.dispose();
+  });
 });

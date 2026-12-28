@@ -28,16 +28,39 @@ const evidence = z.object({
 });
 const feed = z.object({ schemaVersion: z.literal("1.0"), dataAsOf: instant, events: z.array(z.unknown()) });
 const revision = z.object({ eventId: z.string(), revision: z.number().int() });
+const backupFeed = z.object({ data: z.object({ checked_at: instant, scheduled_reset: z.unknown() }) });
+const backupReset = z.object({
+  status: z.literal("pending"), reset_type: z.literal("full"), scheduled_for: instant,
+  tweet_id: z.string().min(1).max(100), tweet_url: source, text: z.string(),
+});
+const confirmationFeed = z.object({ data: z.object({ scheduled_reset: z.unknown() }) });
+const confirmation = z.object({
+  status: z.literal("scheduled"), reset_type: z.literal("regular"), scheduled_for: instant,
+  source: z.object({ url: source }),
+});
 
-export function freshReport(report: ResetReport, now: number): boolean {
+function upcoming(deadline: number, now: number): boolean {
+  return deadline > now && deadline <= now + WEEK;
+}
+
+function noticeFor(deadline: number, ...reports: (ResetReport | null)[]): ResetReport["notice"] {
+  return reports.find(report => report?.notice && Date.parse(report.notice.expectedAt) === deadline)?.notice ?? null;
+}
+
+function statesExactTime(text: string): boolean {
+  return /\b(?:midnight|noon|\d{1,2}(?::\d\d)?\s*(?:am|pm)|\d{1,2}:\d\d)\b/iu.test(text)
+    && !/\b(?:around|maybe|possibly|approximately|tentative)\b/iu.test(text);
+}
+
+export function freshReport(report: Pick<ResetReport, "dataAsOf">, now: number): boolean {
   const age = now - Date.parse(report.dataAsOf);
   return age >= -60_000 && age < 2 * HOUR;
 }
 
-export function readResetFeed(body: unknown, previous: ResetReport | null, now: number): ResetReport {
+export function readResetFeed(body: unknown, previous: ResetReport | null, now: number, backup: ResetReport | null = null): ResetReport {
   const { dataAsOf, events } = feed.parse(body);
   const checked = Date.parse(dataAsOf);
-  if (!freshReport({ dataAsOf, notice: null }, now) || (previous && checked < Date.parse(previous.dataAsOf))) {
+  if (!freshReport({ dataAsOf }, now) || (previous && checked < Date.parse(previous.dataAsOf))) {
     throw new Error("Stale NextReset feed");
   }
   const latest = new Map<string, number>();
@@ -51,9 +74,7 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
     if (!parsed.success) continue;
     const { eventId, revision, expectedAt, sourceUrl, targetWindowText, evidence: posts } = parsed.data;
     const deadline = Date.parse(expectedAt);
-    if (revision !== latest.get(eventId) || deadline <= now || deadline > now + WEEK) continue;
-    if (!/\b(?:midnight|noon|\d{1,2}(?::\d\d)?\s*(?:am|pm)|\d{1,2}:\d\d)\b/iu.test(targetWindowText)
-      || /\b(?:around|maybe|possibly|approximately|tentative)\b/iu.test(targetWindowText)) continue;
+    if (revision !== latest.get(eventId) || !upcoming(deadline, now) || !statesExactTime(targetWindowText)) continue;
     if (!posts.some(post => {
       const proof = evidence.safeParse(post);
       return proof.success && proof.data.sourceUrl === sourceUrl && Date.parse(proof.data.publishedAt) <= checked;
@@ -61,11 +82,27 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
     const prior = previous?.notice;
     if (prior?.eventId === eventId && prior.revision > revision) throw new Error("Older NextReset revision");
     if (!notice || deadline < Date.parse(notice.expectedAt)) {
-      const firstSeenAt = prior?.eventId === eventId ? prior.firstSeenAt : checked;
+      const firstSeenAt = (prior?.eventId === eventId ? prior : noticeFor(deadline, backup))?.firstSeenAt ?? checked;
       notice = { eventId, revision, expectedAt, sourceUrl, firstSeenAt };
     }
   }
   return { dataAsOf, notice };
+}
+
+export async function readBackupFeed(body: unknown, readConfirmation: () => Promise<unknown>, known: readonly (ResetReport | null)[], now: number): Promise<ResetReport> {
+  const { checked_at: dataAsOf, scheduled_reset } = backupFeed.parse(body).data;
+  if (!freshReport({ dataAsOf }, now)) throw new Error("Stale GPT Resets feed");
+  const report: ResetReport = { dataAsOf, notice: null };
+  const scheduled = backupReset.safeParse(scheduled_reset);
+  if (!scheduled.success) return report;
+  const { scheduled_for: expectedAt, tweet_id, tweet_url: sourceUrl, text } = scheduled.data;
+  const deadline = Date.parse(expectedAt);
+  if (!upcoming(deadline, now) || !statesExactTime(text)) return report;
+  const confirmed = confirmation.safeParse(confirmationFeed.parse(await readConfirmation()).data.scheduled_reset);
+  if (!confirmed.success || Date.parse(confirmed.data.scheduled_for) !== deadline) return report;
+  const notice = noticeFor(deadline, ...known)
+    ?? { eventId: `gpt-resets:${tweet_id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt: Date.parse(dataAsOf) };
+  return { ...report, notice };
 }
 
 export function activeNotice(report: ResetReport | null, now: number) {
