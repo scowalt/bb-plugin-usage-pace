@@ -85,7 +85,7 @@ async function setup(options: SetupOptions = {}) {
       threads: { get: async ({ threadId }: { threadId: string }) => ({ id: threadId, parentThreadId: threadId === "thr_child" ? "thr_1" : null }) },
       hosts: { list: async () => options.hosts ?? [server] },
       providers: {
-        list: async () => [{ id: "usage-pace-antigravity", available: true }, { id: "acp-antigravity", available: true }, { id: "pi", available: true }],
+        list: async () => [{ id: "acp-antigravity", available: true }, { id: "pi", available: true }],
         models: async ({ providerId }: { providerId: string }) => ({ modelLoadError: null, models: [{ model: providerId === "pi" && options.listsAstra !== false ? "openai-codex/gpt-6.3-astra" : "gemini-4-neon" }] }),
       },
       system: { config: async () => ({ primaryHostId: "server" }) },

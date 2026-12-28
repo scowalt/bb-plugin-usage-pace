@@ -1,8 +1,7 @@
-import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { providerUsageResultSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import { experimental_createBridgeJsonRpcTestHarness } from "@get-bb/plugin-sdk/provider-bridge/testing";
 import { experimental_createHostEntryHarness } from "@get-bb/plugin-sdk/testing/host";
-import { createFakeAgy } from "./tests/fake-agy";
 import { bankedResetsUnavailable } from "./lib/banked-resets-contract";
 
 const readers = vi.hoisted(() => ({
@@ -25,8 +24,6 @@ beforeEach(() => {
   harness = experimental_createHostEntryHarness(entry);
 });
 afterEach(async () => { await harness.experimental_dispose(); });
-const fake = createFakeAgy();
-afterAll(() => fake.dispose());
 
 it("defaults old host calls to Codex without reading Claude credentials", async () => {
   expect(await harness.experimental_call("readBankedResets", {})).toMatchObject({ message: "Codex fixture" });
@@ -48,8 +45,8 @@ it.each([
   expect(readers.codex).not.toHaveBeenCalled();
   expect(readers.claude).not.toHaveBeenCalled();
 });
-it.each(["usage-pace-grok", "usage-pace-antigravity"])("rejects a usage read for %s, which it does not serve", async (providerId) => {
-  await expect(harness.experimental_call("readUsage", { providerId } as never)).rejects.toThrow();
+it("rejects a usage read for Grok, which the bridge serves instead", async () => {
+  await expect(harness.experimental_call("readUsage", { providerId: "usage-pace-grok" } as never)).rejects.toThrow();
   expect(readers.claudeUsage).not.toHaveBeenCalled();
   expect(readers.codexUsage).not.toHaveBeenCalled();
 });
@@ -62,31 +59,18 @@ async function ask(id: number, method: "provider/usage" | "provider/health", par
   bridge.sendRequest(id, method, params);
   return bridge.waitForResponse(id);
 }
-const launchedWith = (command: string) => ({ acpLaunchSpec: { command } });
-
-it("answers the bridge's health request for Antigravity from agy --version", async () => {
-  const response = await ask(1, "provider/health", { providerId: "usage-pace-antigravity", providerOptions: launchedWith(fake.version("1.5.13")) });
-  expect(response.result).toMatchObject({ supported: true, health: { status: "ready", installedVersion: "1.5.13" } });
-  expect(readers.grokHealth).not.toHaveBeenCalled();
-});
-
-it("reports a machine without agy as not installed, so bb does not list the provider", async () => {
-  const response = await ask(1, "provider/health", { providerId: "usage-pace-antigravity", providerOptions: launchedWith(fake.missing()) });
-  expect(response.result).toMatchObject({ supported: true, health: { status: "not_installed" } });
-});
 
 it.each([
   ["provider/usage", "grokUsage", "Grok usage fixture"],
   ["provider/health", "grokHealth", "grok fixture"],
-] as const)("still sends Grok's %s request to Grok", async (method, reader, marker) => {
-  const providerOptions = launchedWith("grok");
+] as const)("sends Grok's %s request to Grok", async (method, reader, marker) => {
+  const providerOptions = { acpLaunchSpec: { command: "grok" } };
   const response = await ask(1, method, { providerId: "usage-pace-grok", providerOptions });
   expect(JSON.stringify(response.result)).toContain(marker);
   expect(readers[reader]).toHaveBeenCalledWith(providerOptions);
 });
 
 it.each([
-  ["Antigravity, whose usage bb reads itself", { providerId: "usage-pace-antigravity", providerOptions: launchedWith(fake.missing()) }],
   ["an unknown provider", { providerId: "usage-pace-other" }],
   ["no provider", {}],
 ])("answers a usage request for %s with a JSON-RPC error and reads nothing", async (_name, params) => {

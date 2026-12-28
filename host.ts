@@ -6,8 +6,6 @@ import {
 } from "@get-bb/plugin-sdk/provider-bridge";
 import { experimental_acpProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/acp";
 
-import { ANTIGRAVITY_PROVIDER_ID } from "./lib/antigravity-provider";
-import { readAntigravityHealth } from "./lib/antigravity-health";
 import { GROK_PROVIDER_ID } from "./lib/grok-provider";
 import { readGrokHealth, readGrokUsage } from "./lib/grok-usage";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
@@ -41,10 +39,7 @@ const INVALID_PARAMS = -32602;
 type MaintenanceReaders = ReadonlyMap<string, (providerOptions: unknown) => Promise<unknown>>;
 
 const MAINTENANCE_READERS = new Map<string, MaintenanceReaders>([
-  ["provider/health", new Map([
-    [GROK_PROVIDER_ID, readGrokHealth],
-    [ANTIGRAVITY_PROVIDER_ID, readAntigravityHealth],
-  ])],
+  ["provider/health", new Map([[GROK_PROVIDER_ID, readGrokHealth]])],
   ["provider/usage", new Map([[GROK_PROVIDER_ID, readGrokUsage]])],
 ]);
 

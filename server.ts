@@ -1,6 +1,5 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { registerAntigravityProvider } from "./lib/antigravity-provider";
 import { DEFAULT_BANDS_TEXT, SUBAGENT_EFFORT_MODELS, describeBudget, parseEffortBands, type EffortBands, type RunningEffort, type UsageReading } from "./lib/autopilot";
 import { createAutopilot } from "./lib/autopilot-shell";
 import { hasNewThreadSeam, registerNewThreadChooser } from "./lib/new-thread-seam";
@@ -124,11 +123,6 @@ export default async function plugin(bb: BbPluginApi) {
       label: "Add Grok Build usage to bb's usage card (takes effect after a plugin reload)",
       default: true,
     },
-    antigravityUsage: {
-      type: "boolean",
-      label: "Keep the Google Antigravity (usage) agent for threads already on it (takes effect after a plugin reload)",
-      default: true,
-    },
     autopilot: {
       type: "boolean",
       label: "Choose each new thread's model, and set effort by remaining budget",
@@ -172,7 +166,6 @@ export default async function plugin(bb: BbPluginApi) {
     registerGrokProvider(bb);
     usageSources.push(createGrokUsageSource(bb));
   }
-  if (providerSettings.antigravityUsage !== false) registerAntigravityProvider(bb);
   bb.rpc.register(usageSourceContract, combineUsageSources(usageSources), {
     experimental_discoverable: true,
     experimental_description:

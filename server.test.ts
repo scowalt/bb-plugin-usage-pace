@@ -195,52 +195,14 @@ describe("Claude and Codex fallback source", () => {
   });
 });
 
-describe("Google Antigravity agent", () => {
-  const server = makeHostResponse({ id: "server", name: "Server", status: "connected" });
-  const listed = [{ id: "claude-code" }, { id: "codex" }, { id: "usage-pace-antigravity", displayName: "Google Antigravity (usage)" }];
-
-  async function setupAntigravity(settings: Record<string, boolean> = {}) {
-    const callHost = vi.fn(async ({ input }: { input: unknown }) => bankedResetsHostContract.readUsage.input.parse(input));
-    let behavior: { callRpc(method: string, input: unknown): Promise<unknown> } | null = null;
-    const { bb, harness } = createFakePluginHost({
-      pluginId: "usage-pace", settings: { grokUsage: false, ...settings },
-      sdk: {
-        hosts: { list: async () => [server] },
-        providers: { list: async () => listed },
-        system: { config: async () => ({ primaryHostId: "server" }) },
-        plugins: {
-          experimental_discoverRpc: async () => [{ pluginId: "usage-pace", displayName: "Usage Pace" }],
-          callRpc: async ({ method, input }: { method: string; input: unknown }) => behavior!.callRpc(method, input),
-        },
-      },
-      experimental_callHostRpc: callHost,
-    });
-    behavior = harness.behavior;
-    cleanups.push(() => harness.lifecycle.dispose());
-    await plugin(bb);
-    return { harness, callHost };
-  }
-
-  it("registers the companion agent by default, reporting health but no usage", async () => {
-    const { harness } = await setupAntigravity({});
-    const provider = harness.inspection.registrations.providerRegistrations.find(provider => provider.id === "usage-pace-antigravity");
-    expect(provider).toMatchObject({ displayName: "Google Antigravity (usage)" });
-    expect(provider?.maintenance).toEqual({ health: true, usage: false, installation: false });
+it("registers Grok Build as its only agent", async () => {
+  const { bb, harness } = createFakePluginHost({
+    pluginId: "usage-pace",
+    sdk: { hosts: { list: async () => [] }, providers: { list: async () => [] }, system: { config: async () => ({ primaryHostId: "server" }) } },
   });
-
-  it("registers nothing when the setting is off", async () => {
-    const { harness } = await setupAntigravity({ antigravityUsage: false });
-    expect(harness.inspection.registrations.providerRegistrations.map(provider => provider.id)).not.toContain("usage-pace-antigravity");
-  });
-
-  it("leaves Antigravity usage to bb's own provider, so Usage Pace lists no Antigravity account", async () => {
-    const { harness, callHost } = await setupAntigravity();
-    expect(await harness.behavior.callRpc("provider-usage.v1.listResources", {})).toEqual({ resources: [] });
-    const output = rpcContract.getUsage.output.parse(await harness.behavior.callRpc("getUsage", {}));
-    expect(output.accounts ?? []).toEqual([]);
-    expect(callHost).not.toHaveBeenCalled();
-    expect((await harness.behavior.runCli(["--all"])).stdout ?? "").not.toContain("Google Antigravity");
-  });
+  cleanups.push(() => harness.lifecycle.dispose());
+  await plugin(bb);
+  expect(harness.inspection.registrations.providerRegistrations.map(provider => provider.id)).toEqual(["usage-pace-grok"]);
 });
 
 type SourceFailure = "usage error" | "getResource rejection" | "listResources rejection";

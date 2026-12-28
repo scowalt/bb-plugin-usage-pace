@@ -1,5 +1,6 @@
 dist/*
 !dist/app.js
+!dist/chunks/
 !dist/app.css
 !dist/app.meta.json
 !dist/server.js

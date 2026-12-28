@@ -1,11 +1,11 @@
 {
   "sdkMajor": 0,
-  "sdkVersion": "0.6.329",
+  "sdkVersion": "0.6.341",
   "artifactFormatVersion": 1,
   "pluginId": "usage-pace",
   "pluginVersion": "0.6.1",
   "builtWith": {
     "bbVersion": "0.52.1-fork.74",
-    "pluginSdkVersion": "0.6.329"
+    "pluginSdkVersion": "0.6.341"
   }
 }
