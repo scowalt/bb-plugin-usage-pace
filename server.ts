@@ -85,7 +85,7 @@ export default async function plugin(bb: BbPluginApi) {
     codexResetMonitor: {
       type: "boolean",
       label: "Pace Codex to announced global resets",
-      description: "Check NextReset.org every ten minutes for verified scheduled resets. No account or usage data is sent. Return to normal pacing if the feed is stale, the week changes or the deadline passes.",
+      description: "Check NextReset.org every ten minutes for verified scheduled resets, or GPT Resets and Codex Resets while it is stale. No account or usage data is sent. Return to normal pacing if the feed is stale, the week changes or the deadline passes.",
       default: false,
     },
     cacheMinutes: {
@@ -482,7 +482,7 @@ export default async function plugin(bb: BbPluginApi) {
         if (argv.slice(1).some(arg => arg !== "--json")) return { exitCode: 1, stderr: "Usage: bb usage-pace announcements [--json]" };
         const status = codexMonitor.status(Date.now());
         const { notice } = status;
-        const text = [`Codex reset monitor: ${status.state}`, notice && `Expected by ${notice.expectedAt} · ${notice.sourceUrl}`, status.dataAsOf && `NextReset data as of ${status.dataAsOf}`, status.failure].filter(Boolean).join("\n");
+        const text = [`Codex reset monitor: ${status.state}`, notice && `Expected by ${notice.expectedAt} · ${notice.sourceUrl}`, status.dataAsOf && `${status.source} data as of ${status.dataAsOf}`, status.failure].filter(Boolean).join("\n");
         return { exitCode: 0, stdout: argv.includes("--json") ? JSON.stringify(status) : text };
       }
       if (argv[0] === "autopilot") return autopilotCli(argv.slice(1));
