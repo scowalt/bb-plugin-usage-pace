@@ -12,11 +12,7 @@ const noticeSchema = z.object({
   sourceUrl: source,
   firstSeenAt: z.number().finite(),
 });
-export const reportSchema = z.object({
-  source: z.enum(["NextReset", "GPT Resets"]).default("NextReset"),
-  dataAsOf: instant,
-  notice: noticeSchema.nullable(),
-});
+export const reportSchema = z.object({ dataAsOf: instant, notice: noticeSchema.nullable() });
 export type ResetReport = z.infer<typeof reportSchema>;
 const event = noticeSchema.omit({ firstSeenAt: true }).extend({
   lifecycle: z.literal("scheduled"),
@@ -47,6 +43,10 @@ function upcoming(deadline: number, now: number): boolean {
   return deadline > now && deadline <= now + WEEK;
 }
 
+function noticeFor(deadline: number, ...reports: (ResetReport | null)[]): ResetReport["notice"] {
+  return reports.find(report => report?.notice && Date.parse(report.notice.expectedAt) === deadline)?.notice ?? null;
+}
+
 function statesExactTime(text: string): boolean {
   return /\b(?:midnight|noon|\d{1,2}(?::\d\d)?\s*(?:am|pm)|\d{1,2}:\d\d)\b/iu.test(text)
     && !/\b(?:around|maybe|possibly|approximately|tentative)\b/iu.test(text);
@@ -57,10 +57,10 @@ export function freshReport(report: Pick<ResetReport, "dataAsOf">, now: number):
   return age >= -60_000 && age < 2 * HOUR;
 }
 
-export function readResetFeed(body: unknown, previous: ResetReport | null, now: number): ResetReport {
+export function readResetFeed(body: unknown, previous: ResetReport | null, now: number, backup: ResetReport | null = null): ResetReport {
   const { dataAsOf, events } = feed.parse(body);
   const checked = Date.parse(dataAsOf);
-  if (!freshReport({ dataAsOf }, now) || (previous?.source === "NextReset" && checked < Date.parse(previous.dataAsOf))) {
+  if (!freshReport({ dataAsOf }, now) || (previous && checked < Date.parse(previous.dataAsOf))) {
     throw new Error("Stale NextReset feed");
   }
   const latest = new Map<string, number>();
@@ -82,18 +82,17 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
     const prior = previous?.notice;
     if (prior?.eventId === eventId && prior.revision > revision) throw new Error("Older NextReset revision");
     if (!notice || deadline < Date.parse(notice.expectedAt)) {
-      const known = prior && (prior.eventId === eventId || Date.parse(prior.expectedAt) === deadline);
-      const firstSeenAt = known ? prior.firstSeenAt : checked;
+      const firstSeenAt = (prior?.eventId === eventId ? prior : noticeFor(deadline, backup))?.firstSeenAt ?? checked;
       notice = { eventId, revision, expectedAt, sourceUrl, firstSeenAt };
     }
   }
-  return { source: "NextReset", dataAsOf, notice };
+  return { dataAsOf, notice };
 }
 
-export async function readBackupFeed(body: unknown, readConfirmation: () => Promise<unknown>, previous: ResetReport | null, now: number): Promise<ResetReport> {
+export async function readBackupFeed(body: unknown, readConfirmation: () => Promise<unknown>, known: readonly (ResetReport | null)[], now: number): Promise<ResetReport> {
   const { checked_at: dataAsOf, scheduled_reset } = backupFeed.parse(body).data;
   if (!freshReport({ dataAsOf }, now)) throw new Error("Stale GPT Resets feed");
-  const report: ResetReport = { source: "GPT Resets", dataAsOf, notice: null };
+  const report: ResetReport = { dataAsOf, notice: null };
   const scheduled = backupReset.safeParse(scheduled_reset);
   if (!scheduled.success) return report;
   const { scheduled_for: expectedAt, tweet_id, tweet_url: sourceUrl, text } = scheduled.data;
@@ -101,9 +100,8 @@ export async function readBackupFeed(body: unknown, readConfirmation: () => Prom
   if (!upcoming(deadline, now) || !statesExactTime(text)) return report;
   const confirmed = confirmation.safeParse(confirmationFeed.parse(await readConfirmation()).data.scheduled_reset);
   if (!confirmed.success || Date.parse(confirmed.data.scheduled_for) !== deadline) return report;
-  const prior = previous?.notice;
-  const notice = prior && Date.parse(prior.expectedAt) === deadline ? prior
-    : { eventId: `gpt-resets:${tweet_id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt: Date.parse(dataAsOf) };
+  const notice = noticeFor(deadline, ...known)
+    ?? { eventId: `gpt-resets:${tweet_id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt: Date.parse(dataAsOf) };
   return { ...report, notice };
 }
 
