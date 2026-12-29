@@ -94,6 +94,43 @@ describe("backup reset feeds", () => {
     expect(readResetFeed({ ...feed, dataAsOf: at(2) }, null, NOW + 2 * HOUR, gap).notice?.firstSeenAt).toBe(NOW);
   });
 
+  describe("a post that names a day but no time", () => {
+    const watch = {
+      level: "elevated", reset_type: "full", expires_at: at(38), tweet_id: "2137714741552595054",
+      tweet_url: "https://x.com/thsottiaux/status/2137714741552595054", author: "thsottiaux", text: "@mgeorgi We will reset again tomorrow",
+    };
+    const listed = { ...codexReset, id: watch.tweet_id, scheduled_for: at(17), text: watch.text, source: { ...codexReset.source, url: watch.tweet_url } };
+    const watching = (active_watch: unknown, scheduled_reset: unknown = null) => ({ data: { checked_at: at(0), scheduled_reset, active_watch } });
+    const scheduled = { ...gptReset, tweet_id: watch.tweet_id, tweet_url: watch.tweet_url, text: watch.text, scheduled_for: at(9) };
+
+    it.each([["watched", watching(watch)], ["scheduled", watching(null, scheduled)]])("uses the Codex Resets deadline while GPT Resets lists it as %s", async (_, body) => {
+      const { notice } = await readBackupFeed(body, async () => codexFeed(listed), [], NOW);
+      expect(notice).toMatchObject({ expectedAt: at(17), sourceUrl: watch.tweet_url, firstSeenAt: NOW - HOUR });
+      expect(withCodexReset(codex, notice).windows[1]?.announcedResetAt).toBe(at(17));
+      const landed = makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(167.5) }] });
+      expect(withCodexReset(landed, notice).windows[0]?.announcedResetAt).toBeUndefined();
+    });
+
+    it.each(["Maybe we reset again tomorrow", "We might reset tomorrow", "Should we reset tomorrow?", "We won't reset tomorrow", "No reset today", "We will reset again soon", "Big news tomorrow"])("ignores %j", async text => {
+      const confirm = vi.fn();
+      expect((await readBackupFeed(watching({ ...watch, text }), confirm, [], NOW)).notice).toBeNull();
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it.each([{ reset_type: "banked" }, { expires_at: at(-1) }, { tweet_url: "https://x.com/someone/status/1" }])("ignores a watch with %j", async change => {
+      expect((await readBackupFeed(watching({ ...watch, ...change }), async () => codexFeed(listed), [], NOW)).notice).toBeNull();
+    });
+
+    it.each([null, codexReset, { ...listed, scheduled_for: at(-1) }, { ...listed, announced_at: undefined }])("needs Codex Resets to schedule the same post, not %j", async other => {
+      expect((await readBackupFeed(watching(watch), async () => codexFeed(other), [], NOW)).notice).toBeNull();
+    });
+
+    it("stays off a deadline NextReset withdrew", async () => {
+      const withdrawn = { dataAsOf: at(0), notice: null, withdrawnDeadlines: [NOW + 17 * HOUR] };
+      expect((await readBackupFeed(watching(watch), async () => codexFeed(listed), [withdrawn], NOW)).notice).toBeNull();
+    });
+  });
+
   it("rejects a stale backup and a deadline it cannot check", async () => {
     await expect(readBackupFeed(gptFeed(null, at(-2)), async () => codexFeed(null), [], NOW)).rejects.toThrow();
     await expect(readBackupFeed(gptFeed(null, "unknown"), async () => codexFeed(null), [], NOW)).rejects.toThrow();
