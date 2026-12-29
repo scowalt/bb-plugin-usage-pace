@@ -83,6 +83,17 @@ describe("backup reset feeds", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it.each([null, { ...codexReset, scheduled_for: at(23) }])("keeps a rolled week on normal pace after a backup gap: %j", async other => {
+    const first = await readBackupFeed(gptFeed(gptReset), async () => codexFeed(codexReset), [], NOW);
+    const gap = await readBackupFeed(gptFeed(other ? gptReset : null, at(1)), async () => codexFeed(other), [first], NOW + HOUR);
+    expect(gap.notice).toBeNull();
+    const resumed = await readBackupFeed(gptFeed(gptReset, at(2)), async () => codexFeed(codexReset), [gap], NOW + 2 * HOUR);
+    const rolled = makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(169.5) }] });
+    expect(withCodexReset(rolled, resumed.notice).windows[0]?.announcedResetAt).toBeUndefined();
+    expect(resumed.notice?.firstSeenAt).toBe(NOW);
+    expect(readResetFeed({ ...feed, dataAsOf: at(2) }, null, NOW + 2 * HOUR, gap).notice?.firstSeenAt).toBe(NOW);
+  });
+
   it("rejects a stale backup and a deadline it cannot check", async () => {
     await expect(readBackupFeed(gptFeed(null, at(-2)), async () => codexFeed(null), [], NOW)).rejects.toThrow();
     await expect(readBackupFeed(gptFeed(null, "unknown"), async () => codexFeed(null), [], NOW)).rejects.toThrow();
@@ -109,7 +120,7 @@ it("polls only when enabled, tolerates a failed read, and stops on disposal", as
   expect(monitor.status(Date.now()).state).toBe("watching");
   await harness.lifecycle.dispose();
   await vi.advanceTimersByTimeAsync(600_000);
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledTimes(4);
 });
 
 describe("an outage", () => {
@@ -145,6 +156,53 @@ describe("an outage", () => {
     return { harness, monitor, run };
   };
 
+  it("uses a corroborated deadline while fresh NextReset is silent, then prefers NextReset", async () => {
+    nextReset = { ...feed, events: [] };
+    const { harness, monitor, run } = await setup();
+    await run(1);
+    const firstSeenAt = monitor.status(Date.now()).notice?.firstSeenAt;
+    expect(monitor.status(Date.now())).toMatchObject({ state: "scheduled", source: "GPT Resets", notice: { expectedAt: at(24) } });
+    nextReset = { ...feed, dataAsOf: new Date().toISOString() };
+    await run(11);
+    expect(monitor.status(Date.now())).toMatchObject({ source: "NextReset", notice: { firstSeenAt } });
+    const rolled = makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(168.01) }] });
+    expect(withCodexReset(rolled, monitor.status(Date.now()).notice).windows[0]?.announcedResetAt).toBeUndefined();
+    await harness.lifecycle.dispose();
+  });
+
+  it("never flashes a superseded backup while checking a withdrawal", async () => {
+    nextReset = { ...feed, events: [] };
+    const { harness, monitor, run } = await setup();
+    await run(1);
+    expect(monitor.status(Date.now()).notice?.expectedAt).toBe(at(24));
+    nextReset = { ...feed, events: [{ ...announcement, expectedAt: at(20) }] };
+    await run(10);
+    expect(monitor.status(Date.now()).notice?.expectedAt).toBe(at(20));
+    nextReset = { ...feed, events: [] };
+    backupUp = false;
+    expect(await run(11)).toEqual(["scheduled NextReset", "watching NextReset"]);
+    await harness.lifecycle.dispose();
+  });
+
+  it("honors a retraction that no longer lists the scheduled time", async () => {
+    nextReset = { ...feed, events: [announcement, { eventId: "a", revision: 3, lifecycle: "retracted", expectedAt: null }] };
+    const { harness, monitor, run } = await setup();
+    await run(1);
+    expect(monitor.status(Date.now()).notice).toBeNull();
+    await harness.lifecycle.dispose();
+  });
+
+  it.each(["confirmed", "retracted", "cancelled", "completed", "withdrawn"])("does not restore a %s reset from the backups", async lifecycle => {
+    nextReset = { ...feed, events: [announcement, { ...announcement, revision: 3, lifecycle }] };
+    const { harness, monitor, run } = await setup();
+    await run(1);
+    expect(monitor.status(Date.now()).notice).toBeNull();
+    nextReset = { ...feed, events: [] };
+    await run(11);
+    expect(monitor.status(Date.now()).notice).toBeNull();
+    await harness.lifecycle.dispose();
+  });
+
   it.each([0, 5, 9.75, 9.9])("hands over without a gap when the last NextReset data is %s minutes older than a poll", async age => {
     const firstSeenAt = NOW - age * 60_000;
     nextReset = { ...feed, dataAsOf: new Date(firstSeenAt).toISOString() };
@@ -166,6 +224,7 @@ describe("an outage", () => {
   it("signals the UI once when a deadline passes and once when the switch drops a notice", async () => {
     nextReset = { ...feed, events: [{ ...announcement, expectedAt: at(1) }] };
     const { harness, monitor, run } = await setup();
+    backupUp = false;
     const signals = () => harness.inspection.realtimeSignals.length;
     await run(5);
     expect(signals()).toBe(1);

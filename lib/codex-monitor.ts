@@ -28,7 +28,8 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
   let published = "";
 
   function status(now: number) {
-    const useBackup = backup && freshReport(backup, now) && !(nextReset && freshReport(nextReset, now));
+    const useBackup = !activeNotice(nextReset, now) && backup && freshReport(backup, now)
+      && (activeNotice(backup, now) || !nextReset || !freshReport(nextReset, now));
     const report = useBackup ? backup : nextReset;
     const notice = activeNotice(report, now);
     const state = !controller ? "disabled" : report && freshReport(report, now) ? notice ? "scheduled" : "watching"
@@ -57,6 +58,13 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
       failure = null;
       publishChange();
       nextReset = next;
+      if (backup?.notice) {
+        const deadline = Date.parse(backup.notice.expectedAt);
+        if (next.withdrawnDeadlines?.includes(deadline) || (next.notice && Date.parse(next.notice.expectedAt) !== deadline)) {
+          backup = { ...backup, notice: null };
+          await bb.storage.kv.set(BACKUP_KEY, backup);
+        }
+      }
       await bb.storage.kv.set(NEXT_RESET_KEY, next);
     } catch {
       if (!signal.aborted) failure = "Could not verify a fresh NextReset feed.";
@@ -78,7 +86,8 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
 
   async function poll(signal: AbortSignal) {
     await pollNextReset(signal);
-    const needsBackup = !nextReset || !freshReport(nextReset, Date.now() + HANDOVER_MS);
+    const now = Date.now();
+    const needsBackup = !nextReset || !activeNotice(nextReset, now) || !freshReport(nextReset, now + HANDOVER_MS);
     if (!signal.aborted && needsBackup) await pollBackup(signal);
     if (signal.aborted) return;
     if (failure) bb.log.warn(failure);

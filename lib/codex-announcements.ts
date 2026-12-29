@@ -12,7 +12,10 @@ const noticeSchema = z.object({
   sourceUrl: source,
   firstSeenAt: z.number().finite(),
 });
-export const reportSchema = z.object({ dataAsOf: instant, notice: noticeSchema.nullable() });
+export const reportSchema = z.object({
+  dataAsOf: instant, notice: noticeSchema.nullable(), withdrawnDeadlines: z.array(z.number()).optional(),
+  firstSeenByDeadline: z.record(z.string(), z.number().finite()).optional(),
+});
 export type ResetReport = z.infer<typeof reportSchema>;
 const event = noticeSchema.omit({ firstSeenAt: true }).extend({
   lifecycle: z.literal("scheduled"),
@@ -27,7 +30,9 @@ const evidence = z.object({
   role: z.enum(["announcement", "timing_update"]), sourceUrl: source, publishedAt: instant,
 });
 const feed = z.object({ schemaVersion: z.literal("1.0"), dataAsOf: instant, events: z.array(z.unknown()) });
-const revision = z.object({ eventId: z.string(), revision: z.number().int() });
+const revision = z.object({ eventId: z.string(), revision: z.number().int(), lifecycle: z.unknown() });
+const ended = z.enum(["confirmed", "rolling_out", "expired_unconfirmed", "cancelled", "canceled", "completed", "withdrawn", "retracted"]);
+const timedEvent = z.object({ eventId: z.string(), expectedAt: instant });
 const backupFeed = z.object({ data: z.object({ checked_at: instant, scheduled_reset: z.unknown() }) });
 const backupReset = z.object({
   status: z.literal("pending"), reset_type: z.literal("full"), scheduled_for: instant,
@@ -47,6 +52,18 @@ function noticeFor(deadline: number, ...reports: (ResetReport | null)[]): ResetR
   return reports.find(report => report?.notice && Date.parse(report.notice.expectedAt) === deadline)?.notice ?? null;
 }
 
+function priorObservations(reports: readonly (ResetReport | null)[], now: number) {
+  const seen: Record<string, number> = {};
+  function remember(deadline: number, time: number) {
+    if (deadline > now) seen[deadline] = Math.min(seen[deadline] ?? time, time);
+  }
+  for (const report of reports) {
+    for (const [deadline, time] of Object.entries(report?.firstSeenByDeadline ?? {})) remember(Number(deadline), time);
+    if (report?.notice) remember(Date.parse(report.notice.expectedAt), report.notice.firstSeenAt);
+  }
+  return seen;
+}
+
 function statesExactTime(text: string): boolean {
   return /\b(?:midnight|noon|\d{1,2}(?::\d\d)?\s*(?:am|pm)|\d{1,2}:\d\d)\b/iu.test(text)
     && !/\b(?:around|maybe|possibly|approximately|tentative)\b/iu.test(text);
@@ -63,18 +80,30 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
   if (!freshReport({ dataAsOf }, now) || (previous && checked < Date.parse(previous.dataAsOf))) {
     throw new Error("Stale NextReset feed");
   }
-  const latest = new Map<string, number>();
+  const latest = new Map<string, z.infer<typeof revision>>();
   for (const row of events) {
     const parsed = revision.safeParse(row);
-    if (parsed.success) latest.set(parsed.data.eventId, Math.max(latest.get(parsed.data.eventId) ?? 0, parsed.data.revision));
+    if (!parsed.success) continue;
+    const current = parsed.data;
+    if (current.revision > (latest.get(current.eventId)?.revision ?? 0)) latest.set(current.eventId, current);
   }
+  const withdrawn = new Set(previous?.withdrawnDeadlines?.filter(deadline => deadline > now));
+  const seen = priorObservations([previous, backup], now);
   let notice: ResetReport["notice"] = null;
   for (const row of events) {
+    const timed = timedEvent.safeParse(row);
+    if (!timed.success) continue;
+    const current = latest.get(timed.data.eventId);
+    const deadline = Date.parse(timed.data.expectedAt);
+    if (!current || !upcoming(deadline, now)) continue;
+    if (ended.safeParse(current.lifecycle).success) {
+      withdrawn.add(deadline);
+      continue;
+    }
     const parsed = event.safeParse(row);
     if (!parsed.success) continue;
     const { eventId, revision, expectedAt, sourceUrl, targetWindowText, evidence: posts } = parsed.data;
-    const deadline = Date.parse(expectedAt);
-    if (revision !== latest.get(eventId) || !upcoming(deadline, now) || !statesExactTime(targetWindowText)) continue;
+    if (revision !== current.revision || !statesExactTime(targetWindowText)) continue;
     if (!posts.some(post => {
       const proof = evidence.safeParse(post);
       return proof.success && proof.data.sourceUrl === sourceUrl && Date.parse(proof.data.publishedAt) <= checked;
@@ -82,26 +111,40 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
     const prior = previous?.notice;
     if (prior?.eventId === eventId && prior.revision > revision) throw new Error("Older NextReset revision");
     if (!notice || deadline < Date.parse(notice.expectedAt)) {
-      const firstSeenAt = (prior?.eventId === eventId ? prior : noticeFor(deadline, backup))?.firstSeenAt ?? checked;
+      const firstSeenAt = prior?.eventId === eventId ? prior.firstSeenAt
+        : prior && Date.parse(prior.expectedAt) === deadline ? checked : seen[deadline] ?? checked;
       notice = { eventId, revision, expectedAt, sourceUrl, firstSeenAt };
     }
   }
-  return { dataAsOf, notice };
+  if (previous?.notice) {
+    const prior = Date.parse(previous.notice.expectedAt);
+    if (prior > now) withdrawn.add(prior);
+  }
+  if (notice) {
+    withdrawn.delete(Date.parse(notice.expectedAt));
+    delete seen[Date.parse(notice.expectedAt)];
+  }
+  const report: ResetReport = { dataAsOf, notice };
+  if (withdrawn.size) report.withdrawnDeadlines = [...withdrawn];
+  if (Object.keys(seen).length) report.firstSeenByDeadline = seen;
+  return report;
 }
 
 export async function readBackupFeed(body: unknown, readConfirmation: () => Promise<unknown>, known: readonly (ResetReport | null)[], now: number): Promise<ResetReport> {
   const { checked_at: dataAsOf, scheduled_reset } = backupFeed.parse(body).data;
   if (!freshReport({ dataAsOf }, now)) throw new Error("Stale GPT Resets feed");
   const report: ResetReport = { dataAsOf, notice: null };
+  const seen = priorObservations(known, now);
+  if (Object.keys(seen).length) report.firstSeenByDeadline = seen;
   const scheduled = backupReset.safeParse(scheduled_reset);
   if (!scheduled.success) return report;
   const { scheduled_for: expectedAt, tweet_id, tweet_url: sourceUrl, text } = scheduled.data;
   const deadline = Date.parse(expectedAt);
-  if (!upcoming(deadline, now) || !statesExactTime(text)) return report;
+  if (!upcoming(deadline, now) || !statesExactTime(text) || known.some(r => r?.withdrawnDeadlines?.includes(deadline))) return report;
   const confirmed = confirmation.safeParse(confirmationFeed.parse(await readConfirmation()).data.scheduled_reset);
   if (!confirmed.success || Date.parse(confirmed.data.scheduled_for) !== deadline) return report;
   const notice = noticeFor(deadline, ...known)
-    ?? { eventId: `gpt-resets:${tweet_id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt: Date.parse(dataAsOf) };
+    ?? { eventId: `gpt-resets:${tweet_id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt: seen[deadline] ?? Date.parse(dataAsOf) };
   return { ...report, notice };
 }
 
