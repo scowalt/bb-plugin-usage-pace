@@ -18,9 +18,13 @@ const codex = makeAccount({ id: "codex", displayName: "Codex" });
 
 describe("announced global Codex resets", () => {
   it.each([{ lifecycle: "confirmed" }, { resetType: "banked" }, { verificationStatus: "inferred" }, { affectedPlans: ["business"] },
-    { expectedAt: at(-1) }, { targetWindowText: "tomorrow around 4pm" }, { targetWindowText: "tomorrow by EOD" },
+    { expectedAt: at(-1) },
     { evidence: [] }, { sourceUrl: "https://example.com/post" }, { expectedAt: null }])("ignores %j", change => {
     expect(readResetFeed({ ...feed, events: [{ ...announcement, ...change }] }, report, NOW).notice).toBeNull();
+  });
+
+  it.each(["tomorrow around 4pm", "tomorrow by EOD", "maybe", ""])("trusts the listed time whatever the post says: %j", targetWindowText => {
+    expect(readResetFeed({ ...feed, events: [{ ...announcement, targetWindowText }] }, null, NOW).notice?.expectedAt).toBe(at(24));
   });
 
   it("revises a deadline without applying it to a new week and drops a withdrawn event", () => {
@@ -80,8 +84,7 @@ describe("Codex Resets", () => {
   });
 
   it.each([{ scheduled_for: null }, { reset_type: "banked" }, { status: "awaiting_confirmation" }, { scheduled_for: at(-1) },
-    { scheduled_for: at(169) }, { text: "Maybe by 4pm" }, { text: "Tomorrow by EOD" }, { announced_at: undefined }, { announced_at: at(1) },
-    { text: "We will not reset at 4pm" }, { text: "Should we reset at 4pm?" }, { text: "We won’t reset at noon" },
+    { scheduled_for: at(169) }, { announced_at: undefined }, { announced_at: at(1) },
     { id: "1" }, { source: { ...codexReset.source, author: "other" } }, { source: { ...codexReset.source, url: "https://x.com/someone/status/1" } },
   ])("ignores an invalid reset %j", change => {
     expect(readBackupFeed(codexFeed({ ...codexReset, ...change }), null, report, NOW).notice).toBeNull();
@@ -99,16 +102,8 @@ describe("Codex Resets", () => {
       expect(withCodexReset(landed, notice).windows[0]?.announcedResetAt).toBeUndefined();
     });
 
-    it.each(["Tomorrow, we reset again. Will just say that it will by by EOD and not a specific time", "We’ll reset tomorrow. No specific time yet.", "Another reset is coming today!"])("accepts %j", text => {
+    it.each(["Second reset landing tomorrow by EOD", "We will likely reset tomorrow", "Another reset tomorrow?", "Big news soon", ""])("trusts the listed time whatever the post says: %j", text => {
       expect(readBackupFeed(codexFeed({ ...listed, text }), null, null, NOW).notice?.expectedAt).toBe(at(17));
-    });
-
-    it.each(["Maybe we reset again tomorrow", "We might reset tomorrow", "Should we reset tomorrow?", "Another reset tomorrow?", "We won't reset tomorrow", "No reset today",
-      "We will reset again soon", "Big news tomorrow", "We will likely reset tomorrow", "I think we reset tomorrow", "Hoping to reset tomorrow", "We'll try to reset tomorrow",
-      "We plan to reset tomorrow", "Aiming for a reset tomorrow", "We expect to reset tomorrow", "Potential reset tomorrow", "Reset tomorrow, fingers crossed",
-      "Reset tomorrow unless something breaks", "Considering a reset tomorrow", "Reset cancelled for today", "We will reset tomorrow. Maybe.",
-      ...["No promises.", "If all goes well.", "... I think", "I hope.", "Likely.", "🤞", "Assuming nothing breaks.", "Not sure yet though.", "Don't quote me on it.", "Just joking."].map(doubt => `We will reset again tomorrow. ${doubt}`)])("ignores %j", text => {
-      expect(readBackupFeed(codexFeed({ ...listed, text }), null, null, NOW).notice).toBeNull();
     });
 
     it("stays off a deadline NextReset withdrew", () => {

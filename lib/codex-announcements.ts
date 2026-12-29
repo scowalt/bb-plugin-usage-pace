@@ -22,7 +22,6 @@ const event = noticeSchema.omit({ firstSeenAt: true }).extend({
   verificationStatus: z.literal("primary_verified"),
   resetType: z.literal("automatic_global"),
   affectedPlans: z.array(z.string()).length(0),
-  targetWindowText: z.string().min(1),
   evidence: z.array(z.unknown()),
 });
 const evidence = z.object({
@@ -39,7 +38,7 @@ const backupFeed = z.object({
 });
 const backupReset = z.object({
   id: z.string().regex(/^\d{1,100}$/u), status: z.literal("scheduled"), reset_type: z.literal("regular"),
-  scheduled_for: instant, announced_at: instant, text: z.string(),
+  scheduled_for: instant, announced_at: instant,
   source: z.object({ type: z.literal("x_post"), author: z.literal("thsottiaux"), url: source }),
 });
 
@@ -57,23 +56,6 @@ function priorObservations(reports: readonly (ResetReport | null)[], now: number
     if (report?.notice) remember(Date.parse(report.notice.expectedAt), report.notice.firstSeenAt);
   }
   return seen;
-}
-
-function statesExactTime(text: string): boolean {
-  return /\b(?:midnight|noon|\d{1,2}(?::\d\d)?\s*(?:am|pm)|\d{1,2}:\d\d)\b/iu.test(text)
-    && !/\b(?:around|maybe|possibly|approximately|tentative)\b/iu.test(text);
-}
-
-const PLAIN_WORDS = new Set(("a again all and another are at be by codex coming day do doing end eod everyone for full global going happening "
-  + "i in is it land landing lands limits ll more new of on one our plans rate re reset resets resetting ship shipping ships the there "
-  + "this today tomorrow tonight usage we will your").split(" "));
-const DOUBT = /🤞|\b(?:maybe|possibly|probably|perhaps|likely|hope|hoping|hopefully|tentative|might|if|unless|assuming|think|guess|not sure|promises?|quote me|kidding|jk|jok\w+|fingers crossed|cancel\w*|postpone\w*|delay\w*)\b/iu;
-
-function statesFirmDay(text: string): boolean {
-  const post = text.replace(/@\w+|https?:\/\/\S+/gu, " ");
-  return !DOUBT.test(post) && (post.match(/[^.!?\n]+[.!?]*/gu) ?? []).some(sentence =>
-    /\b(?:today|tonight|tomorrow)\b/iu.test(sentence) && /\breset/iu.test(sentence) && !sentence.includes("?")
-    && (sentence.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).every(word => PLAIN_WORDS.has(word)));
 }
 
 export function freshReport(report: Pick<ResetReport, "dataAsOf">, now: number): boolean {
@@ -109,8 +91,8 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
     }
     const parsed = event.safeParse(row);
     if (!parsed.success) continue;
-    const { eventId, revision, expectedAt, sourceUrl, targetWindowText, evidence: posts } = parsed.data;
-    if (revision !== current.revision || !statesExactTime(targetWindowText)) continue;
+    const { eventId, revision, expectedAt, sourceUrl, evidence: posts } = parsed.data;
+    if (revision !== current.revision) continue;
     const announcement = posts.map(post => evidence.safeParse(post).data)
       .find(post => post?.sourceUrl === sourceUrl && Date.parse(post.publishedAt) <= checked);
     if (!announcement) continue;
@@ -148,12 +130,11 @@ export function readBackupFeed(body: unknown, previous: ResetReport | null, prim
   if (Object.keys(seen).length) report.firstSeenByDeadline = seen;
   const parsed = backupReset.safeParse(scheduled_reset);
   if (!parsed.success) return report;
-  const { id, scheduled_for: expectedAt, announced_at, text, source: { url: sourceUrl } } = parsed.data;
+  const { id, scheduled_for: expectedAt, announced_at, source: { url: sourceUrl } } = parsed.data;
   const deadline = Date.parse(expectedAt);
   const announced = Date.parse(announced_at);
-  const firmTime = statesExactTime(text) && !/\?|\b(?:not|never|no)\b|n['’]t\b/iu.test(text);
   if (!upcoming(deadline, now) || primary?.withdrawnDeadlines?.includes(deadline) || announced > checked || announced >= deadline
-    || !sourceUrl.endsWith(`/${id}`) || DOUBT.test(text) || (!firmTime && !statesFirmDay(text))) return report;
+    || !sourceUrl.endsWith(`/${id}`)) return report;
   const firstSeenAt = Math.min(seen[deadline] ?? announced, announced);
   report.notice = { eventId: `codex-resets:${id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt };
   return report;
