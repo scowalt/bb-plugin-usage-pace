@@ -111,7 +111,14 @@ describe("backup reset feeds", () => {
       expect(withCodexReset(landed, notice).windows[0]?.announcedResetAt).toBeUndefined();
     });
 
-    it.each(["Maybe we reset again tomorrow", "We might reset tomorrow", "Should we reset tomorrow?", "We won't reset tomorrow", "No reset today", "We will reset again soon", "Big news tomorrow"])("ignores %j", async text => {
+    it.each(["Tomorrow, we reset again. Will just say that it will by by EOD and not a specific time", "We’ll reset tomorrow. No specific time yet.", "Another reset is coming today!"])("accepts %j", async text => {
+      expect((await readBackupFeed(watching({ ...watch, text }), async () => codexFeed(listed), [], NOW)).notice?.expectedAt).toBe(at(17));
+    });
+
+    it.each(["Maybe we reset again tomorrow", "We might reset tomorrow", "Should we reset tomorrow?", "Another reset tomorrow?", "We won't reset tomorrow", "No reset today",
+      "We will reset again soon", "Big news tomorrow", "We will likely reset tomorrow", "I think we reset tomorrow", "Hoping to reset tomorrow", "We'll try to reset tomorrow",
+      "We plan to reset tomorrow", "Aiming for a reset tomorrow", "We expect to reset tomorrow", "Potential reset tomorrow", "Reset tomorrow, fingers crossed",
+      "Reset tomorrow unless something breaks", "Considering a reset tomorrow", "Reset cancelled for today", "We will reset tomorrow. Maybe."])("ignores %j", async text => {
       const confirm = vi.fn();
       expect((await readBackupFeed(watching({ ...watch, text }), confirm, [], NOW)).notice).toBeNull();
       expect(confirm).not.toHaveBeenCalled();

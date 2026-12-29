@@ -73,9 +73,16 @@ function statesExactTime(text: string): boolean {
     && !/\b(?:around|maybe|possibly|approximately|tentative)\b/iu.test(text);
 }
 
+const PLAIN_WORDS = new Set(("a again all and another are at be by codex coming day do doing end eod everyone for full global going happening "
+  + "i in is it land landing lands limits ll more new of on one our plans rate re reset resets resetting ship shipping ships the there "
+  + "this today tomorrow tonight usage we will your").split(" "));
+const DOUBT = /\b(?:maybe|possibly|probably|perhaps|hopefully|tentative|might|unless|kidding|jk|fingers crossed|cancel\w*|postpone\w*|delay\w*)\b/iu;
+
 function statesFirmDay(text: string): boolean {
-  return /\b(?:today|tonight|tomorrow)\b/iu.test(text) && /\breset/iu.test(text)
-    && !/\?|\b(?:around|maybe|possibly|probably|perhaps|approximately|tentative|hopefully|might|may|could|should|would|if|no|not|never)\b|n['’]t\b/iu.test(text);
+  const post = text.replace(/@\w+|https?:\/\/\S+/gu, " ");
+  return !DOUBT.test(post) && (post.match(/[^.!?\n]+[.!?]*/gu) ?? []).some(sentence =>
+    /\b(?:today|tonight|tomorrow)\b/iu.test(sentence) && /\breset/iu.test(sentence) && !sentence.includes("?")
+    && (sentence.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).every(word => PLAIN_WORDS.has(word)));
 }
 
 function announcedPost(scheduled_reset: unknown, active_watch: unknown, now: number) {
