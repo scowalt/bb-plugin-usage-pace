@@ -2,11 +2,10 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { activeNotice, freshReport, readBackupFeed, readResetFeed, reportSchema, type ResetReport } from "./codex-announcements";
 
 const NEXT_RESET_KEY = "codex-reset-report-v1";
-const BACKUP_KEY = "codex-reset-backup-v1";
+const BACKUP_KEY = "codex-reset-backup-v2";
 const POLL_MS = 10 * 60_000;
 const HANDOVER_MS = POLL_MS + 60_000;
 const NEXT_RESET = "https://nextreset.org/api/v1/events.json";
-const GPT_RESETS = "https://gpt-resets.com/api/v1/status";
 const CODEX_RESETS = "https://codex-resets.com/api/v1/status";
 
 async function readJson(url: string, signal: AbortSignal): Promise<unknown> {
@@ -34,7 +33,7 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
     const notice = activeNotice(report, now);
     const state = !controller ? "disabled" : report && freshReport(report, now) ? notice ? "scheduled" : "watching"
       : !lastCheck ? "loading" : report ? "stale" : "unavailable";
-    const source = !report ? null : useBackup ? "GPT Resets" : "NextReset";
+    const source = !report ? null : useBackup ? "Codex Resets" : "NextReset";
     return { state, lastCheck, source, dataAsOf: report?.dataAsOf ?? null, failure, notice };
   }
 
@@ -73,14 +72,14 @@ export function createCodexMonitor(bb: Pick<BbPluginApi, "storage" | "log" | "re
 
   async function pollBackup(signal: AbortSignal) {
     try {
-      const body = await readJson(GPT_RESETS, signal);
-      const next = await readBackupFeed(body, () => readJson(CODEX_RESETS, signal), [backup, nextReset], Date.now());
+      const body = await readJson(CODEX_RESETS, signal);
+      const next = readBackupFeed(body, backup, nextReset, Date.now());
       if (signal.aborted) return;
       publishChange();
       backup = next;
       await bb.storage.kv.set(BACKUP_KEY, next);
     } catch {
-      if (!signal.aborted && failure) failure = "Could not verify a fresh NextReset or GPT Resets feed.";
+      if (!signal.aborted && failure) failure = "Could not verify a fresh NextReset or Codex Resets feed.";
     }
   }
 
