@@ -26,7 +26,7 @@ describe("announced global Codex resets", () => {
   it("revises a deadline without applying it to a new week and drops a withdrawn event", () => {
     const update = { ...announcement, revision: 3, expectedAt: at(20) };
     const next = readResetFeed({ ...feed, events: [update, announcement], dataAsOf: at(1) }, report, NOW + HOUR);
-    expect(next.notice).toMatchObject({ expectedAt: at(20), firstSeenAt: NOW });
+    expect(next.notice).toMatchObject({ expectedAt: at(20), firstSeenAt: NOW - HOUR });
     const rollover = makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(168.5) }] });
     expect(withCodexReset(rollover, next.notice).windows[0]?.announcedResetAt).toBeUndefined();
     expect(readResetFeed({ ...feed, events: [announcement, { ...update, lifecycle: "retracted" }] }, report, NOW).notice).toBeNull();
@@ -34,6 +34,14 @@ describe("announced global Codex resets", () => {
     expect(activeNotice({ ...next, dataAsOf: at(19) }, NOW + 20 * HOUR)).toBeNull();
     expect(activeNotice(next, NOW + 3 * HOUR)).toBeNull();
     expect(() => readResetFeed(feed, next, NOW + HOUR)).toThrow();
+  });
+
+  it.each([["first read", null], ["saved with a late sighting", { dataAsOf: at(5), notice: { ...report.notice!, firstSeenAt: NOW + 5 * HOUR } }]])("keeps the week of a reset that already landed on normal pace when NextReset lists it late: %s", (_, previous) => {
+    const { notice } = readResetFeed({ ...feed, dataAsOf: at(6) }, previous, NOW + 6 * HOUR);
+    expect(notice).toMatchObject({ expectedAt: at(24), firstSeenAt: NOW - HOUR });
+    const landed = makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(172) }] });
+    expect(withCodexReset(landed, notice).windows[0]?.announcedResetAt).toBeUndefined();
+    expect(withCodexReset(codex, notice).windows[1]?.announcedResetAt).toBe(at(24));
   });
 
   it("keeps raw limits, short windows, other providers and earlier natural resets untouched", () => {
@@ -67,8 +75,8 @@ describe("Codex Resets", () => {
     expect(withCodexReset(rolled, resumed.notice).windows[0]?.announcedResetAt).toBeUndefined();
     expect(resumed.notice?.firstSeenAt).toBe(NOW - HOUR);
     expect(readResetFeed({ ...feed, dataAsOf: at(2) }, null, NOW + 2 * HOUR, gap).notice?.firstSeenAt).toBe(NOW - HOUR);
-    const replaced = readResetFeed({ ...feed, dataAsOf: at(1), events: [{ ...announcement, eventId: "b" }] }, report, NOW + HOUR);
-    expect(replaced.notice).toMatchObject({ eventId: "b", firstSeenAt: NOW + HOUR });
+    const replaced = readResetFeed({ ...feed, dataAsOf: at(1), events: [{ ...announcement, eventId: "b", evidence: [{ ...announcement.evidence[0], publishedAt: at(0.5) }] }] }, report, NOW + HOUR);
+    expect(replaced.notice).toMatchObject({ eventId: "b", firstSeenAt: NOW + 0.5 * HOUR });
   });
 
   it.each([{ scheduled_for: null }, { reset_type: "banked" }, { status: "awaiting_confirmation" }, { scheduled_for: at(-1) },
@@ -223,8 +231,7 @@ describe("an outage", () => {
   });
 
   it.each([0, 5, 9.75, 9.9])("hands over without a gap when the last NextReset data is %s minutes older than a poll", async age => {
-    const firstSeenAt = NOW - age * 60_000;
-    nextReset = { ...feed, dataAsOf: new Date(firstSeenAt).toISOString() };
+    nextReset = { ...feed, dataAsOf: new Date(NOW - age * 60_000).toISOString() };
     const { harness, monitor, run } = await setup();
     await run(1);
     expect(await run(95)).toEqual(["scheduled NextReset"]);
@@ -232,7 +239,7 @@ describe("an outage", () => {
     expect(await run(140)).toEqual(["scheduled NextReset", "scheduled Codex Resets"]);
     nextReset = { ...feed, dataAsOf: new Date(Date.now() - 5 * 60_000).toISOString() };
     await run(11);
-    expect(monitor.status(Date.now())).toMatchObject({ source: "NextReset", failure: null, notice: { eventId: "a", firstSeenAt } });
+    expect(monitor.status(Date.now())).toMatchObject({ source: "NextReset", failure: null, notice: { eventId: "a", firstSeenAt: NOW - HOUR } });
     nextReset = null;
     backupUp = false;
     await run(130);
