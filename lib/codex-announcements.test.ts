@@ -83,6 +83,17 @@ describe("backup reset feeds", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it.each([null, { ...codexReset, scheduled_for: at(23) }])("keeps a rolled week on normal pace after a backup gap: %j", async other => {
+    const first = await readBackupFeed(gptFeed(gptReset), async () => codexFeed(codexReset), [], NOW);
+    const gap = await readBackupFeed(gptFeed(other ? gptReset : null, at(1)), async () => codexFeed(other), [first], NOW + HOUR);
+    expect(gap.notice).toBeNull();
+    const resumed = await readBackupFeed(gptFeed(gptReset, at(2)), async () => codexFeed(codexReset), [gap], NOW + 2 * HOUR);
+    const rolled = makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(169.5) }] });
+    expect(withCodexReset(rolled, resumed.notice).windows[0]?.announcedResetAt).toBeUndefined();
+    expect(resumed.notice?.firstSeenAt).toBe(NOW);
+    expect(readResetFeed({ ...feed, dataAsOf: at(2) }, null, NOW + 2 * HOUR, gap).notice?.firstSeenAt).toBe(NOW);
+  });
+
   it("rejects a stale backup and a deadline it cannot check", async () => {
     await expect(readBackupFeed(gptFeed(null, at(-2)), async () => codexFeed(null), [], NOW)).rejects.toThrow();
     await expect(readBackupFeed(gptFeed(null, "unknown"), async () => codexFeed(null), [], NOW)).rejects.toThrow();
