@@ -22,7 +22,6 @@ const event = noticeSchema.omit({ firstSeenAt: true }).extend({
   verificationStatus: z.literal("primary_verified"),
   resetType: z.literal("automatic_global"),
   affectedPlans: z.array(z.string()).length(0),
-  targetWindowText: z.string().min(1),
   evidence: z.array(z.unknown()),
 });
 const evidence = z.object({
@@ -33,20 +32,12 @@ const feed = z.object({ schemaVersion: z.literal("1.0"), dataAsOf: instant, even
 const revision = z.object({ eventId: z.string(), revision: z.number().int(), lifecycle: z.unknown() });
 const ended = z.enum(["confirmed", "rolling_out", "expired_unconfirmed", "cancelled", "canceled", "completed", "withdrawn", "retracted"]);
 const timedEvent = z.object({ eventId: z.string(), expectedAt: instant });
-const backupFeed = z.object({ data: z.object({ checked_at: instant, scheduled_reset: z.unknown(), active_watch: z.unknown().optional() }) });
-const backupReset = z.object({
-  status: z.literal("pending"), reset_type: z.literal("full"), scheduled_for: instant,
-  tweet_id: z.string().min(1).max(100), tweet_url: source, text: z.string(),
+const codexResets = z.object({ data: z.object({ scheduled_reset: z.unknown() }), meta: z.object({ generated_at: instant }) });
+const scheduledReset = z.object({
+  id: z.string().min(1).max(100), status: z.literal("scheduled"), reset_type: z.literal("regular"),
+  announced_at: instant, scheduled_for: instant, source: z.object({ url: source }),
 });
-const backupWatch = z.object({
-  reset_type: z.literal("full"), expires_at: instant,
-  tweet_id: z.string().min(1).max(100), tweet_url: source, text: z.string(),
-});
-const confirmationFeed = z.object({ data: z.object({ scheduled_reset: z.unknown() }) });
-const confirmation = z.object({
-  status: z.literal("scheduled"), reset_type: z.literal("regular"), scheduled_for: instant, announced_at: instant.optional(),
-  source: z.object({ url: source }),
-});
+const PROPAGATION_MS = 15 * 60_000;
 
 function upcoming(deadline: number, now: number): boolean {
   return deadline > now && deadline <= now + WEEK;
@@ -66,36 +57,6 @@ function priorObservations(reports: readonly (ResetReport | null)[], now: number
     if (report?.notice) remember(Date.parse(report.notice.expectedAt), report.notice.firstSeenAt);
   }
   return seen;
-}
-
-function statesExactTime(text: string): boolean {
-  return /\b(?:midnight|noon|\d{1,2}(?::\d\d)?\s*(?:am|pm)|\d{1,2}:\d\d)\b/iu.test(text)
-    && !/\b(?:around|maybe|possibly|approximately|tentative)\b/iu.test(text);
-}
-
-const PLAIN_WORDS = new Set(("a again all and another are at be by codex coming day do doing end eod everyone for full global going happening "
-  + "i in is it land landing lands limits ll more new of on one our plans rate re reset resets resetting ship shipping ships the there "
-  + "this today tomorrow tonight usage we will your").split(" "));
-const DOUBT = /🤞|\b(?:maybe|possibly|probably|perhaps|likely|hope|hoping|hopefully|tentative|might|if|unless|assuming|think|guess|not sure|promises?|quote me|kidding|jk|jok\w+|fingers crossed|cancel\w*|postpone\w*|delay\w*)\b/iu;
-
-function statesFirmDay(text: string): boolean {
-  const post = text.replace(/@\w+|https?:\/\/\S+/gu, " ");
-  return !DOUBT.test(post) && (post.match(/[^.!?\n]+[.!?]*/gu) ?? []).some(sentence =>
-    /\b(?:today|tonight|tomorrow)\b/iu.test(sentence) && /\breset/iu.test(sentence) && !sentence.includes("?")
-    && (sentence.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).every(word => PLAIN_WORDS.has(word)));
-}
-
-function announcedPost(scheduled_reset: unknown, active_watch: unknown, now: number) {
-  const scheduled = backupReset.safeParse(scheduled_reset);
-  if (scheduled.success) {
-    const { tweet_id, tweet_url, text, scheduled_for } = scheduled.data;
-    if (statesExactTime(text)) return { tweet_id, tweet_url, deadline: Date.parse(scheduled_for) };
-    return statesFirmDay(text) ? { tweet_id, tweet_url, deadline: null } : null;
-  }
-  const watch = backupWatch.safeParse(active_watch);
-  if (scheduled_reset != null || !watch.success) return null;
-  const { tweet_id, tweet_url, text, expires_at } = watch.data;
-  return Date.parse(expires_at) > now && statesFirmDay(text) ? { tweet_id, tweet_url, deadline: null } : null;
 }
 
 export function freshReport(report: Pick<ResetReport, "dataAsOf">, now: number): boolean {
@@ -131,8 +92,8 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
     }
     const parsed = event.safeParse(row);
     if (!parsed.success) continue;
-    const { eventId, revision, expectedAt, sourceUrl, targetWindowText, evidence: posts } = parsed.data;
-    if (revision !== current.revision || !statesExactTime(targetWindowText)) continue;
+    const { eventId, revision, expectedAt, sourceUrl, evidence: posts } = parsed.data;
+    if (revision !== current.revision) continue;
     if (!posts.some(post => {
       const proof = evidence.safeParse(post);
       return proof.success && proof.data.sourceUrl === sourceUrl && Date.parse(proof.data.publishedAt) <= checked;
@@ -159,26 +120,19 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
   return report;
 }
 
-export async function readBackupFeed(body: unknown, readConfirmation: () => Promise<unknown>, known: readonly (ResetReport | null)[], now: number): Promise<ResetReport> {
-  const { checked_at: dataAsOf, scheduled_reset, active_watch } = backupFeed.parse(body).data;
-  if (!freshReport({ dataAsOf }, now)) throw new Error("Stale GPT Resets feed");
+export function readCodexResets(body: unknown, known: readonly (ResetReport | null)[], now: number): ResetReport {
+  const { data, meta: { generated_at: dataAsOf } } = codexResets.parse(body);
+  if (!freshReport({ dataAsOf }, now)) throw new Error("Stale Codex Resets feed");
   const report: ResetReport = { dataAsOf, notice: null };
   const seen = priorObservations(known, now);
   if (Object.keys(seen).length) report.firstSeenByDeadline = seen;
-  const usable = (deadline: number) => upcoming(deadline, now) && !known.some(r => r?.withdrawnDeadlines?.includes(deadline));
-  const post = announcedPost(scheduled_reset, active_watch, now);
-  if (!post || (post.deadline !== null && !usable(post.deadline))) return report;
-  const confirmed = confirmation.safeParse(confirmationFeed.parse(await readConfirmation()).data.scheduled_reset);
-  if (!confirmed.success) return report;
-  const { scheduled_for: expectedAt, announced_at, source: { url } } = confirmed.data;
+  const scheduled = scheduledReset.safeParse(data.scheduled_reset);
+  if (!scheduled.success) return report;
+  const { id, announced_at, scheduled_for: expectedAt, source: { url: sourceUrl } } = scheduled.data;
   const deadline = Date.parse(expectedAt);
-  let firstSeenAt = seen[deadline] ?? Date.parse(dataAsOf);
-  if (post.deadline === null) {
-    if (url !== post.tweet_url || !announced_at || !usable(deadline)) return report;
-    firstSeenAt = Math.min(firstSeenAt, Date.parse(announced_at));
-  } else if (deadline !== post.deadline) return report;
-  const notice = noticeFor(deadline, ...known)
-    ?? { eventId: `gpt-resets:${post.tweet_id}`, revision: 1, expectedAt, sourceUrl: post.tweet_url, firstSeenAt };
+  if (!upcoming(deadline, now) || known.some(r => r?.withdrawnDeadlines?.includes(deadline))) return report;
+  const firstSeenAt = seen[deadline] ?? Math.min(Date.parse(dataAsOf), Date.parse(announced_at) + PROPAGATION_MS);
+  const notice = noticeFor(deadline, ...known) ?? { eventId: `codex-resets:${id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt };
   return { ...report, notice };
 }
 

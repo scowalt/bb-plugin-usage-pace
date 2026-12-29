@@ -84,7 +84,7 @@ export default async function plugin(bb: BbPluginApi) {
     codexResetMonitor: {
       type: "boolean",
       label: "Pace Codex to announced global resets",
-      description: "Check NextReset.org every ten minutes for verified resets. If it has no active deadline, check GPT Resets and Codex Resets for a matching time. No account or usage data is sent. Return to normal pacing if the feed is stale, the week changes or the deadline passes.",
+      description: "Check NextReset.org every ten minutes for verified resets. If it has no active deadline, use the reset Codex Resets lists as scheduled. No account or usage data is sent. Return to normal pacing if the feed is stale, the week changes or the deadline passes.",
       default: false,
     },
     cacheMinutes: {
