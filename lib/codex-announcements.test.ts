@@ -68,7 +68,7 @@ describe("Codex Resets", () => {
     const fresh = readCodexResets(codexFeed(codexReset), [], NOW);
     expect(fresh).toMatchObject({ dataAsOf: at(0), notice: { expectedAt: at(24), sourceUrl: codexReset.source.url, firstSeenAt: NOW - 0.75 * HOUR } });
     expect(withCodexReset(codex, fresh.notice).windows[1]?.announcedResetAt).toBe(at(24));
-    expect(readCodexResets(codexFeed(codexReset, at(1)), [null, report], NOW + HOUR).notice).toEqual(report.notice);
+    expect(readCodexResets(codexFeed(codexReset, at(1)), [null, report], NOW + HOUR).notice).toEqual({ ...report.notice, firstSeenAt: NOW - 0.75 * HOUR });
     const recovered = readResetFeed({ ...feed, dataAsOf: at(1) }, null, NOW + HOUR, fresh);
     expect(recovered.notice).toMatchObject({ eventId: "a", firstSeenAt: NOW - 0.75 * HOUR });
     const replaced = readResetFeed({ ...feed, dataAsOf: at(1), events: [{ ...announcement, eventId: "b", evidence: [{ ...announcement.evidence[0], publishedAt: at(0.9) }] }] }, report, NOW + HOUR);
@@ -85,6 +85,15 @@ describe("Codex Resets", () => {
     const week = (start: number) => withCodexReset(makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(168 + start) }] }), notice).windows[0]?.announcedResetAt;
     expect(week(-0.9)).toBe(at(24));
     expect(week(-0.5)).toBeUndefined();
+  });
+
+  it("keeps the new week on normal pace when a saved notice was first seen after the reset landed", () => {
+    const saved = { dataAsOf: at(5), notice: { ...report.notice!, firstSeenAt: NOW + 5 * HOUR } };
+    const landed = makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(172) }] });
+    expect(withCodexReset(landed, saved.notice).windows[0]?.announcedResetAt).toBe(at(24));
+    const { notice } = readCodexResets(codexFeed(codexReset, at(6)), [saved, null], NOW + 6 * HOUR);
+    expect(notice).toMatchObject({ eventId: "a", expectedAt: at(24), firstSeenAt: NOW - 0.75 * HOUR });
+    expect(withCodexReset(landed, notice).windows[0]?.announcedResetAt).toBeUndefined();
   });
 
   it("stays off a deadline NextReset withdrew", () => {

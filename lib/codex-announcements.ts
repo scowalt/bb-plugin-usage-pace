@@ -132,8 +132,8 @@ export function readCodexResets(body: unknown, known: readonly (ResetReport | nu
   const deadline = Date.parse(expectedAt);
   if (!upcoming(deadline, now) || known.some(r => r?.withdrawnDeadlines?.includes(deadline))) return report;
   const firstSeenAt = Math.min(seen[deadline] ?? Date.parse(dataAsOf), Date.parse(announced_at) + PROPAGATION_MS);
-  const notice = noticeFor(deadline, ...known) ?? { eventId: `codex-resets:${id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt };
-  return { ...report, notice };
+  const notice = noticeFor(deadline, ...known) ?? { eventId: `codex-resets:${id}`, revision: 1, expectedAt, sourceUrl };
+  return { ...report, notice: { ...notice, firstSeenAt } };
 }
 
 export function activeNotice(report: ResetReport | null, now: number) {
