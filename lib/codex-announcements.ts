@@ -111,15 +111,15 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
     if (!parsed.success) continue;
     const { eventId, revision, expectedAt, sourceUrl, targetWindowText, evidence: posts } = parsed.data;
     if (revision !== current.revision || !statesExactTime(targetWindowText)) continue;
-    if (!posts.some(post => {
-      const proof = evidence.safeParse(post);
-      return proof.success && proof.data.sourceUrl === sourceUrl && Date.parse(proof.data.publishedAt) <= checked;
-    })) continue;
+    const announcement = posts.map(post => evidence.safeParse(post).data)
+      .find(post => post?.sourceUrl === sourceUrl && Date.parse(post.publishedAt) <= checked);
+    if (!announcement) continue;
     const prior = previous?.notice;
     if (prior?.eventId === eventId && prior.revision > revision) throw new Error("Older NextReset revision");
     if (!notice || deadline < Date.parse(notice.expectedAt)) {
-      const firstSeenAt = prior?.eventId === eventId ? prior.firstSeenAt
+      const sighted = prior?.eventId === eventId ? prior.firstSeenAt
         : prior && Date.parse(prior.expectedAt) === deadline ? checked : seen[deadline] ?? checked;
+      const firstSeenAt = Math.min(sighted, Date.parse(announcement.publishedAt));
       notice = { eventId, revision, expectedAt, sourceUrl, firstSeenAt };
     }
   }
