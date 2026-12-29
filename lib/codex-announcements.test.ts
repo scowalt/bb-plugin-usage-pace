@@ -118,7 +118,8 @@ describe("backup reset feeds", () => {
     it.each(["Maybe we reset again tomorrow", "We might reset tomorrow", "Should we reset tomorrow?", "Another reset tomorrow?", "We won't reset tomorrow", "No reset today",
       "We will reset again soon", "Big news tomorrow", "We will likely reset tomorrow", "I think we reset tomorrow", "Hoping to reset tomorrow", "We'll try to reset tomorrow",
       "We plan to reset tomorrow", "Aiming for a reset tomorrow", "We expect to reset tomorrow", "Potential reset tomorrow", "Reset tomorrow, fingers crossed",
-      "Reset tomorrow unless something breaks", "Considering a reset tomorrow", "Reset cancelled for today", "We will reset tomorrow. Maybe."])("ignores %j", async text => {
+      "Reset tomorrow unless something breaks", "Considering a reset tomorrow", "Reset cancelled for today", "We will reset tomorrow. Maybe.",
+      ...["No promises.", "If all goes well.", "... I think", "I hope.", "Likely.", "🤞", "Assuming nothing breaks.", "Not sure yet though.", "Don't quote me on it.", "Just joking."].map(doubt => `We will reset again tomorrow. ${doubt}`)])("ignores %j", async text => {
       const confirm = vi.fn();
       expect((await readBackupFeed(watching({ ...watch, text }), confirm, [], NOW)).notice).toBeNull();
       expect(confirm).not.toHaveBeenCalled();

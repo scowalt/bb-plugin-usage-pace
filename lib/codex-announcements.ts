@@ -76,7 +76,7 @@ function statesExactTime(text: string): boolean {
 const PLAIN_WORDS = new Set(("a again all and another are at be by codex coming day do doing end eod everyone for full global going happening "
   + "i in is it land landing lands limits ll more new of on one our plans rate re reset resets resetting ship shipping ships the there "
   + "this today tomorrow tonight usage we will your").split(" "));
-const DOUBT = /\b(?:maybe|possibly|probably|perhaps|hopefully|tentative|might|unless|kidding|jk|fingers crossed|cancel\w*|postpone\w*|delay\w*)\b/iu;
+const DOUBT = /🤞|\b(?:maybe|possibly|probably|perhaps|likely|hope|hoping|hopefully|tentative|might|if|unless|assuming|think|guess|not sure|promises?|quote me|kidding|jk|jok\w+|fingers crossed|cancel\w*|postpone\w*|delay\w*)\b/iu;
 
 function statesFirmDay(text: string): boolean {
   const post = text.replace(/@\w+|https?:\/\/\S+/gu, " ");
