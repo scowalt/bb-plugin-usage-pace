@@ -94,15 +94,15 @@ export function readResetFeed(body: unknown, previous: ResetReport | null, now: 
     if (!parsed.success) continue;
     const { eventId, revision, expectedAt, sourceUrl, evidence: posts } = parsed.data;
     if (revision !== current.revision) continue;
-    if (!posts.some(post => {
-      const proof = evidence.safeParse(post);
-      return proof.success && proof.data.sourceUrl === sourceUrl && Date.parse(proof.data.publishedAt) <= checked;
-    })) continue;
+    const announcement = posts.map(post => evidence.safeParse(post).data)
+      .find(post => post?.sourceUrl === sourceUrl && Date.parse(post.publishedAt) <= checked);
+    if (!announcement) continue;
     const prior = previous?.notice;
     if (prior?.eventId === eventId && prior.revision > revision) throw new Error("Older NextReset revision");
     if (!notice || deadline < Date.parse(notice.expectedAt)) {
-      const firstSeenAt = prior?.eventId === eventId ? prior.firstSeenAt
+      const sighted = prior?.eventId === eventId ? prior.firstSeenAt
         : prior && Date.parse(prior.expectedAt) === deadline ? checked : seen[deadline] ?? checked;
+      const firstSeenAt = Math.min(sighted, Date.parse(announcement.publishedAt) + PROPAGATION_MS);
       notice = { eventId, revision, expectedAt, sourceUrl, firstSeenAt };
     }
   }
@@ -131,7 +131,7 @@ export function readCodexResets(body: unknown, known: readonly (ResetReport | nu
   const { id, announced_at, scheduled_for: expectedAt, source: { url: sourceUrl } } = scheduled.data;
   const deadline = Date.parse(expectedAt);
   if (!upcoming(deadline, now) || known.some(r => r?.withdrawnDeadlines?.includes(deadline))) return report;
-  const firstSeenAt = seen[deadline] ?? Math.min(Date.parse(dataAsOf), Date.parse(announced_at) + PROPAGATION_MS);
+  const firstSeenAt = Math.min(seen[deadline] ?? Date.parse(dataAsOf), Date.parse(announced_at) + PROPAGATION_MS);
   const notice = noticeFor(deadline, ...known) ?? { eventId: `codex-resets:${id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt };
   return { ...report, notice };
 }

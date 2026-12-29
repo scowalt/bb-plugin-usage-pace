@@ -10,7 +10,7 @@ const sourceUrl = "https://x.com/thsottiaux/status/2136595292728484104";
 const announcement = {
   eventId: "a", revision: 2, resetType: "automatic_global", lifecycle: "scheduled", verificationStatus: "primary_verified",
   sourceUrl, expectedAt: at(24), targetWindowText: "tomorrow by 4pm PST", affectedPlans: [],
-  evidence: [{ role: "announcement", tier: "primary", verificationStatus: "primary_verified", publishedAt: at(-1), sourceUrl }],
+  evidence: [{ role: "announcement", tier: "primary", verificationStatus: "primary_verified", publishedAt: at(-0.25), sourceUrl }],
 };
 const feed = { schemaVersion: "1.0", dataAsOf: at(0), events: [announcement] };
 const report = readResetFeed(feed, null, NOW);
@@ -34,6 +34,15 @@ describe("announced global Codex resets", () => {
     expect(activeNotice({ ...next, dataAsOf: at(19) }, NOW + 20 * HOUR)).toBeNull();
     expect(activeNotice(next, NOW + 3 * HOUR)).toBeNull();
     expect(() => readResetFeed(feed, next, NOW + HOUR)).toThrow();
+  });
+
+  it.each([[null, null], [null, { dataAsOf: at(-1), notice: { eventId: "codex-resets:1", revision: 1, expectedAt: at(23), sourceUrl, firstSeenAt: NOW } }]])("keeps a week from a reset that landed before NextReset was first read on normal pace: %j", (previous, backup) => {
+    const late = readResetFeed({ ...feed, dataAsOf: at(5) }, previous, NOW + 5 * HOUR, backup);
+    expect(late.notice).toMatchObject({ expectedAt: at(24), firstSeenAt: NOW });
+    const landed = makeAccount({ id: "codex", windows: [{ ...codex.windows[1]!, resetsAt: at(172) }] });
+    expect(withCodexReset(landed, late.notice).windows[0]?.announcedResetAt).toBeUndefined();
+    expect(withCodexReset(codex, late.notice).windows[1]?.announcedResetAt).toBe(at(24));
+    expect(readCodexResets(codexFeed({ ...codexReset, announced_at: at(-0.25) }, at(5)), [late], NOW + 5 * HOUR).notice?.firstSeenAt).toBe(NOW);
   });
 
   it("keeps raw limits, short windows, other providers and earlier natural resets untouched", () => {
@@ -62,7 +71,7 @@ describe("Codex Resets", () => {
     expect(readCodexResets(codexFeed(codexReset, at(1)), [null, report], NOW + HOUR).notice).toEqual(report.notice);
     const recovered = readResetFeed({ ...feed, dataAsOf: at(1) }, null, NOW + HOUR, fresh);
     expect(recovered.notice).toMatchObject({ eventId: "a", firstSeenAt: NOW - 0.75 * HOUR });
-    const replaced = readResetFeed({ ...feed, dataAsOf: at(1), events: [{ ...announcement, eventId: "b" }] }, report, NOW + HOUR);
+    const replaced = readResetFeed({ ...feed, dataAsOf: at(1), events: [{ ...announcement, eventId: "b", evidence: [{ ...announcement.evidence[0], publishedAt: at(0.9) }] }] }, report, NOW + HOUR);
     expect(replaced.notice).toMatchObject({ eventId: "b", firstSeenAt: NOW + HOUR });
   });
 
