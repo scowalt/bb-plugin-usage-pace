@@ -73,6 +73,7 @@ describe("Codex Resets", () => {
 
   it.each([{ scheduled_for: null }, { reset_type: "banked" }, { status: "awaiting_confirmation" }, { scheduled_for: at(-1) },
     { scheduled_for: at(169) }, { text: "Maybe by 4pm" }, { text: "Tomorrow by EOD" }, { announced_at: undefined }, { announced_at: at(1) },
+    { text: "We will not reset at 4pm" }, { text: "Should we reset at 4pm?" }, { text: "We won’t reset at noon" },
     { id: "1" }, { source: { ...codexReset.source, author: "other" } }, { source: { ...codexReset.source, url: "https://x.com/someone/status/1" } },
   ])("ignores an invalid reset %j", change => {
     expect(readBackupFeed(codexFeed({ ...codexReset, ...change }), null, report, NOW).notice).toBeNull();

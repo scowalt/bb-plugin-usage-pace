@@ -151,8 +151,9 @@ export function readBackupFeed(body: unknown, previous: ResetReport | null, prim
   const { id, scheduled_for: expectedAt, announced_at, text, source: { url: sourceUrl } } = parsed.data;
   const deadline = Date.parse(expectedAt);
   const announced = Date.parse(announced_at);
+  const firmTime = statesExactTime(text) && !/\?|\b(?:not|never|no)\b|n['’]t\b/iu.test(text);
   if (!upcoming(deadline, now) || primary?.withdrawnDeadlines?.includes(deadline) || announced > checked || announced >= deadline
-    || !sourceUrl.endsWith(`/${id}`) || DOUBT.test(text) || !(statesExactTime(text) || statesFirmDay(text))) return report;
+    || !sourceUrl.endsWith(`/${id}`) || DOUBT.test(text) || (!firmTime && !statesFirmDay(text))) return report;
   const firstSeenAt = Math.min(seen[deadline] ?? announced, announced);
   report.notice = { eventId: `codex-resets:${id}`, revision: 1, expectedAt, sourceUrl, firstSeenAt };
   return report;
